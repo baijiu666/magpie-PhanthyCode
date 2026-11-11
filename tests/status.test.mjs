@@ -88,6 +88,18 @@ test("请求过长优先于其它分类，保持原状态", () => {
   assert.equal(classifyRefusal(422, text), 0)
 })
 
+test("402/403 里先分「套餐/模型范围」再分「积分用尽」", () => {
+  assert.equal(classifyRefusal(402, "model_not_allowed"), 404)
+  assert.equal(classifyRefusal(402, "model not allowed for this plan"), 404)
+  assert.equal(classifyRefusal(402, "plan_required"), 403)
+  assert.equal(classifyRefusal(402, "insufficient_credits"), 402)
+  assert.equal(classifyRefusal(403, "model_not_entitled"), 404)
+  assert.equal(classifyRefusal(400, "not allowed for this plan"), 404)
+  assert.equal(classifyRefusal(403, "missing_or_expired_plan"), 403)
+  assert.equal(isMoneyRefusal("insufficient_credits"), true)
+  assert.equal(isModelUnserved("model_not_allowed"), true)
+})
+
 test("money、channel、model、rate 按顺序决定优先级", async () => {
   const cases = [
     {

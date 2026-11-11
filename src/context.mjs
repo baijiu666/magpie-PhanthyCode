@@ -70,6 +70,7 @@ export const MODELS = [
   ["glm-5.3-flash", "GLM-5.3 Flash"],
   ["kimi-k2.7-code", "Kimi K2.7 Code"],
   ["kimi-k3", "Kimi K3"],
+  ["Phana-5.2f", "Phana 5.2f"],
   ["Phana-5.5o", "Phana 5.5o"],
   ["Phana-5.5s", "Phana 5.5s"],
   ["Phano-6.1s", "Phano 6.1s"],

@@ -3,6 +3,18 @@
 > 每个版本一节，**一条一行**，说用户能感知的变化。
 > 格式与规矩见 [UPDATING.md](./UPDATING.md)。
 
+## 0.2.1 — 2026-11-11
+
+**修复「积分到账但模型仍不可用」：套餐拒绝不再被当成积分用尽。**
+
+- 上游把「模型不在套餐内」也塞进 402 / 403，正文是 `model_not_allowed` /
+  `not allowed for this plan`；插件现在按正文归一成 **404 `model_not_found`**，
+  只搁置这个模型，不再让 magpie 以为整个账号没额度。
+- `plan_required` / `missing_or_expired_plan` → **403**；`insufficient_credits` 仍是 **402**。
+- `rewriteRefusal` 接进 loader —— 此前只有测试在调它，生产路径没有生效。
+- 静态兜底模型补上 `Phana-5.2f`（账号目录现在 14 条）。
+- README 补「模型不可用」排查表、额度规则与数据处理说明。
+
 ## 0.2.0 — 2026-11-09
 
 **邀请模式：一个 provider 级开关（默认关）。关闭 = 自动用「最新注册账号」的邀请链接；

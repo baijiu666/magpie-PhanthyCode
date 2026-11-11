@@ -101,6 +101,7 @@ import {
 } from "./src/proof.mjs"
 import { QuotaShapeError } from "./src/quota.mjs"
 import { createRefreshLock } from "./src/refresh-lock.mjs"
+import { rewriteRefusal } from "./src/status.mjs"
 import { buildUsageReport } from "./src/usage-windows.mjs"
 import { createUsageCache } from "./src/usage-cache.mjs"
 
@@ -964,9 +965,12 @@ export const PhanthyCodeAuthPlugin = async (_ctx = {}, _options = {}) => {
             }
 
             // 402（额度）/ 403（套餐）如实交给宿主，不自作主张改成 401。
-            // 但 401 / 403 里「不是登录问题」的那部分要带 `X-Magpie-Sign-In: kept`
-            // （ERROR-CODES R5）：否则上游对单个模型回 401，宿主会把整个账号停用。
-            return await withSignInHint(res)
+            // 但「套餐不含该模型」会以 402/403 的形态出现，正文才分得出来
+            // （官方客户端同判据：model_not_allowed / not allowed for this plan）。
+            // 不先归一化，magpie 会把 402 当成「整个账号没额度」——用户看到的就是
+            // 「积分到账但模型仍不可用」。映射规则见 `src/status.mjs` 的 classifyRefusal。
+            const classified = await rewriteRefusal(res, { statuses: [400, 402, 403, 422] })
+            return await withSignInHint(classified)
           },
         }
       },
