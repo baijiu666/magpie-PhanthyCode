@@ -42,11 +42,13 @@ export const EDITION = "phanthy_work"
 /**
  * `body.version` —— **官方客户端的版本号**，不是插件的版本号。
  *
- * 2026-11-09 抓包实测就是 `2.48.0`（旧值 `0.1.0` 是插件自己的版本，服务端不认）。
+ * 2026-11-12 的桌面端是 `2.51.0`（`PhanthyWork.exe` 文件版本 / `Mo()` 的
+ * `return "2.51.0"`）；旧值 `2.48.0` 已落后两个小版本，服务端会把「版本对不上」
+ * 的客户端当异常，风控会记账。
  * ⚠ 改它等于冒充另一个客户端版本：官方发新版要跟着改，但**不要**把它和
  *   `package.json.version` 绑在一起 —— 插件版本是 0.2.x，两者互不代表。
  */
-export const PLUGIN_VERSION = "2.48.0"
+export const PLUGIN_VERSION = "2.51.0"
 
 /** 幂等键格式：`register:<installationId>`，且它本身参与签名 */
 export function idempotencyKeyFor(installationId) {

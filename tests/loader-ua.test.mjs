@@ -96,6 +96,18 @@ test("宿主注入的 user-agent 不会透传给上游：上游只看到官方�
   const sent = calls[0].init.headers
   assert.equal(sent["user-agent"], OFFICIAL_UA, "官方 UA 必须覆盖宿主的 magpie/<ver>")
   assert.ok(!String(sent["user-agent"]).startsWith("magpie"))
+  // 官方桌面端 2.51.0 的固定头：来源 / 客户端版本 / 设备指纹。
+  // 少了它们，服务端「用量」页的来源=桌面端但 OS 为空，风控会把账号当异常客户端。
+  assert.equal(sent["x-app"], "cli")
+  assert.equal(sent["x-phanthy-client-source"], "desktop")
+  assert.equal(sent["x-phanthy-client-version"], "2.51.0")
+  const device = JSON.parse(Buffer.from(sent["x-phanthy-cli-device"], "base64url").toString("utf8"))
+  assert.equal(device.version, 1)
+  assert.equal(device.cliVersion, "2.51.0")
+  assert.equal(typeof device.platform, "string")
+  assert.equal(typeof device.arch, "string")
+  assert.equal(typeof device.osRelease, "string")
+  assert.ok(Array.isArray(device.ipCandidates))
   // 其它宿主头照常透传（只有 hop-by-hop / authorization / x-api-key / user-agent 被丢掉）
   assert.equal(sent["x-request-id"], "req-from-host")
   assert.equal(sent["x-claude-code-session-id"], "sess-host")
@@ -131,6 +143,21 @@ test("x-phanthy-session 摊成会话三件套：session-id 覆盖、expert/skill
   assert.equal(sent["x-claude-code-session-id"], "sess-from-client")
   assert.equal(sent["x-phanthy-expert-id"], undefined, "expert 由桥按会话元数据重填，插件拿不到就空")
   assert.equal(sent["x-phanthy-skill-names"], undefined)
+})
+
+test("x-phanthycode-session（provider id 形式）同样摊成 x-claude-code-session-id，且不把插件头透传", async () => {
+  const { calls, fetchImpl } = recorder(okResponse())
+  const loader = await loaderWith(fetchImpl, "acct-session-code")
+
+  await loader.fetch("https://code.phanthy.com/v1/messages", {
+    method: "POST",
+    body: JSON.stringify({ model: "phanthy-fast", messages: [] }),
+    headers: { "x-phanthycode-session": "sess-code" },
+  })
+
+  const sent = calls[0].init.headers
+  assert.equal(sent["x-claude-code-session-id"], "sess-code")
+  assert.equal(sent["x-phanthycode-session"], undefined, "插件自己的 session 头不能透传给上游")
 })
 
 test("12 段推理证明用 inference 私钥签：identity / device 都验不过", async () => {

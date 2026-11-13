@@ -28,6 +28,20 @@ const MODEL_ENTITLEMENT =
 const PLAN_REQUIRED =
   /missing_or_expired_plan|\bplan_required\b|no\s+active\s+plan|not\s+subscribed|subscription\s+required|missing_entitlement|套餐(?:已)?到期|未订阅|无可用套餐/i
 
+/**
+ * **账号被服务端禁用 / 冻结** —— 不是登录过期，重登不会恢复。
+ *
+ * 官方桌面端把它列为不可重试的业务错误（`App-Y9eSJNhB.js`：
+ * `account_frozen` / `disabled_account`）。网页登录页对应的文案是「此账户已被禁用」。
+ * （`identity_not_verified` 是「未实名认证」，语义不同，不并进来。）
+ *
+ * 如果原样当 401 透传，magpie 会把整个账号摘掉并提示「重新登录」——
+ * 用户按提示重登，网页仍然只有「此账户已被禁用」，永远出不来。
+ * 所以先判它：落 403 + `X-Magpie-Sign-In: kept`，把真实原因交给用户。
+ */
+const ACCOUNT_DISABLED =
+  /disabled_account|account_disabled|account_frozen|account[^。．!！\n]{0,24}(?:has been\s+|is\s+)?(?:disabled|frozen|suspended)|(?:账户|账号)[^。．!！\n]{0,12}(?:已被)?(?:禁用|冻结|封禁)|此账户已被禁用/i
+
 /** 上游超时：宿主应按可重试的 504 处理 */
 const UPSTREAM_TIMEOUT = /\btimeout\b|\btimed?\s*out\b|超时/i
 
@@ -65,6 +79,11 @@ export function isPlanRequired(text) {
   return PLAN_REQUIRED.test(String(text ?? ""))
 }
 
+/** 这条错误文案是不是「账号被服务端禁用 / 冻结」（不是登录过期） */
+export function isAccountDisabled(text) {
+  return ACCOUNT_DISABLED.test(String(text ?? ""))
+}
+
 /** 这条错误文案是不是上游超时 */
 export function isUpstreamTimeout(text) {
   return UPSTREAM_TIMEOUT.test(String(text ?? ""))
@@ -89,18 +108,24 @@ export function isModelUnserved(text) {
  * 把上游状态与错误文案映射为目标状态；返回 0 表示保持原响应。
  *
  * 不只 400/422 需要分类：官方把「模型不在套餐内」放在 **402**（或 403）里，
- * 正文带 `model_not_allowed` / `not allowed for this plan` / `plan_required`。
- * 不读这两种状态就只能当「额度用尽」，而钱包里的积分其实是够的。
+ * 正文带 `model_not_allowed` / `not allowed for this plan` / `plan_required`；
+ * 「账号被禁用」还会以 **401** 出现。不读这些状态就只能当「登录过期」或
+ * 「额度用尽」，而真实原因可能在别处。
  */
 export function classifyRefusal(status, text) {
   const s = Number(status)
-  if (s !== 400 && s !== 402 && s !== 403 && s !== 422) return 0
+  if (s !== 400 && s !== 401 && s !== 402 && s !== 403 && s !== 422) return 0
   const t = String(text ?? "")
   if (!t) return 0
 
-  // 顺序即优先级：请求过长先放行；套餐/模型范围先于余额（它们是 402 的两副面孔）；
-  // 余额先于超时/渠道/限流（同一段文案里出现多个时，余额是更该给用户看的那条）
+  // 401 只有「账号被禁用」需要改状态；其余 401（模型级 / 纯登录失效）保持原样，
+  // 由 `withSignInHint` 决定加不加 `X-Magpie-Sign-In: kept`。
+  if (s === 401) return ACCOUNT_DISABLED.test(t) ? 403 : 0
+
+  // 顺序即优先级：请求过长先放行；账号禁用先于登录/模型/余额（它会让重登死循环）；
+  // 套餐/模型范围先于余额；余额先于超时/渠道/限流
   if (TOO_LONG.test(t)) return 0
+  if (ACCOUNT_DISABLED.test(t)) return 403
   if (MODEL_ENTITLEMENT.test(t)) return 404
   if (PLAN_REQUIRED.test(t)) return 403
   if (NO_CREDITS.test(t) || MONEY.test(t)) return 402

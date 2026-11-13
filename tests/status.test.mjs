@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 
 import {
   classifyRefusal,
+  isAccountDisabled,
   isChannelDown,
   isModelUnserved,
   isMoneyRefusal,
@@ -11,6 +12,7 @@ import {
   rewriteRefusal,
   upstreamText,
 } from "../src/status.mjs"
+import { isLoginBroken } from "../src/http.mjs"
 
 /** 直接给 body 访问和读取方法计数，不把运行时的底层流预取算成改写读流 */
 function streamedResponse(status, text) {
@@ -98,6 +100,17 @@ test("402/403 里先分「套餐/模型范围」再分「积分用尽」", () =>
   assert.equal(classifyRefusal(403, "missing_or_expired_plan"), 403)
   assert.equal(isMoneyRefusal("insufficient_credits"), true)
   assert.equal(isModelUnserved("model_not_allowed"), true)
+})
+
+test("账号被禁用不是登录过期：401/403 → 403，且 isLoginBroken 为 false", () => {
+  const text = '{"error":{"code":"disabled_account","message":"This account has been disabled."}}'
+  assert.equal(classifyRefusal(401, text), 403)
+  assert.equal(classifyRefusal(403, text), 403)
+  assert.equal(classifyRefusal(400, "account_frozen"), 403)
+  assert.equal(isAccountDisabled(text), true)
+  assert.equal(isAccountDisabled("此账户已被禁用。"), true)
+  assert.equal(isLoginBroken(401, text), false, "禁用账号不能被当成登录失效")
+  assert.equal(isLoginBroken(403, text), false)
 })
 
 test("money、channel、model、rate 按顺序决定优先级", async () => {

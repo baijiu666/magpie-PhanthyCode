@@ -18,7 +18,7 @@ const BASE = "https://code.phanthy.com"
 const UA = "Bun/1.3.14"
 const EDITION = "phanthy_work"
 const PLATFORM = "windows"
-const VERSION = "2.48.0"
+const VERSION = "2.51.0"
 const MODEL = process.argv[2] ?? "Phanthy-fast"
 
 const b64url = (buf) => Buffer.from(buf).toString("base64url")

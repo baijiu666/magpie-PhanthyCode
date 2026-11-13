@@ -93,6 +93,11 @@ test("换票：POST 到 /oauth/token，content-type 是 form，响应归一成�
   // L-5：换票是带 refresh_token / code 的写入面，绝不能自动跟随 3xx 到别的站点
   assert.equal(calls[0].init.redirect, "manual")
   assert.match(String(calls[0].init.headers["content-type"]), /application\/x-www-form-urlencoded/)
+  // 换票 / 续期也带官方客户端 2.51.0 的固定头；只发 content-type 会被风控当异常客户端
+  assert.equal(calls[0].init.headers["user-agent"], "Bun/1.3.14")
+  assert.equal(calls[0].init.headers["x-app"], "cli")
+  assert.equal(calls[0].init.headers["x-phanthy-client-version"], "2.51.0")
+  assert.ok(calls[0].init.headers["x-phanthy-cli-device"])
   assert.match(String(calls[0].init.body), /grant_type=authorization_code/)
   assert.match(String(calls[0].init.body), /code_verifier=verifier-test/)
 
@@ -123,6 +128,22 @@ test("换票失败：非 2xx 变成 OAuthError，带 status 与 error code", asy
       assert.equal(error.status, 400)
       assert.equal(error.code, "invalid_grant")
       assert.match(error.message, /code 已用过/, "错误消息要保留上游原文")
+      return true
+    },
+  )
+})
+
+test("换票失败：Phanthy 的 { error: { code, message } } 形状也要读出 code 与原文", async () => {
+  const { fetchImpl } = recorder(
+    jsonResponse({ error: { code: "invalid_grant", message: "Refresh token is invalid or expired." } }, 400),
+  )
+  await assert.rejects(
+    () => refreshAccessToken({ refreshToken: "r", fetchImpl }),
+    (error) => {
+      assert.ok(error instanceof OAuthError)
+      assert.equal(error.code, "invalid_grant", "不能是 [object Object]")
+      assert.match(error.message, /invalid or expired/i)
+      assert.equal(isCredentialRejected(error), true, "否则账号既不算过期，也拿不到真实原因")
       return true
     },
   )

@@ -21,6 +21,7 @@
 //   卡片显示名交给宿主回退成供应商名 —— 不要拿内部 id 冒充账号名。
 
 import { BASE } from "./context.mjs"
+import { baseHeaders } from "./http.mjs"
 import { trustedUrlOf } from "./origin.mjs"
 
 /** 公开的 OAuth 客户端 id（桌面端也用同一个） */
@@ -171,10 +172,9 @@ export async function requestToken({
   const timeout = AbortSignal.timeout(timeoutMs)
   const res = await fetchImpl(url, {
     method: "POST",
-    headers: {
-      "content-type": "application/x-www-form-urlencoded",
-      accept: "application/json",
-    },
+    // 换票 / 续期也带官方桌面端 2.51.0 的固定头（UA / x-app / 来源 / 版本 / 设备指纹）：
+    // 只发 content-type 时，Node 的默认 UA 会被风控当异常客户端。
+    headers: baseHeaders({ "content-type": "application/x-www-form-urlencoded" }),
     body: form.toString(),
     // ⚠ L-5：换票请求体里带 authorization_code / refresh_token，绝不能自动
     //   跟随跨站 3xx（undici 会剥 authorization，但挂在这条通道上的凭据更不该出网）。
@@ -194,8 +194,15 @@ export async function requestToken({
   }
 
   if (!res.ok) {
-    const code = String(body?.error ?? body?.code ?? `http_${res.status}`)
-    const detail = String(body?.error_description ?? body?.message ?? "").trim()
+    // 换票失败有**两种** body 形状：
+    //   ① OAuth 标准：`{ error: "invalid_grant", error_description: "..." }`
+    //   ② Phanthy 云端：`{ error: { code: "invalid_grant", message: "..." } }`
+    // 只读 ① 会把 ② 的 code 变成字符串 "[object Object]"、detail 变成空串 ——
+    // 于是 `isCredentialRejected()` 看不见 `invalid_grant`，账号既不被判过期、
+    // 也拿不到「账号被禁用」的真实原因，用户只看到「换票失败（HTTP 400）」。
+    const nested = body?.error && typeof body.error === "object" ? body.error : null
+    const code = String(nested?.code ?? body?.error ?? body?.code ?? `http_${res.status}`)
+    const detail = String(nested?.message ?? body?.error_description ?? body?.message ?? "").trim()
     throw new OAuthError(detail || `换票失败（HTTP ${res.status}）`, { status: res.status, code, body })
   }
 

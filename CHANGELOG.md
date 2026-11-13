@@ -3,6 +3,34 @@
 > 每个版本一节，**一条一行**，说用户能感知的变化。
 > 格式与规矩见 [UPDATING.md](./UPDATING.md)。
 
+## 0.2.3 — 2026-11-13
+
+**对齐桌面端 2.51.0：补齐来源 / 客户端版本 / 设备指纹头，降低风控误判。**
+
+- 注册 `body.version` 2.48.0 → **2.51.0**（官方桌面端当前版本）。
+- 数据面与推理面统一补 `x-app: cli`、`x-phanthy-client-source: desktop`、
+  `x-phanthy-client-version: 2.51.0`、`x-phanthy-cli-device`（base64url JSON：
+  platform / arch / osRelease / cliVersion / 本机 IPv4 候选）。
+  服务端「用量」页的来源 / OS 两列靠它们；旧版本只有 source、没有 OS，
+  风控会把账号记成「桌面端但 OS 为空」的异常客户端。
+- 修正 `x-phanthycode-session` → `x-claude-code-session-id` 的映射（provider id 是
+  `phanthycode`，旧代码只认 `x-phanthy-session`，会话段一直为空），
+  并保证插件专用 session 头不透传给上游。
+- PROTOCOL-INFERENCE 补 2.51.0 的请求头证据；canonical 仍是 12 段，未变。
+
+## 0.2.2 — 2026-11-13
+
+**账号被服务端禁用时不再谎报「登录已失效」，也不再让用户回去反复重登。**
+
+- 修复换票错误体解析：Phanthy 云端返回 `{ error: { code, message } }`，旧代码只认
+  OAuth 标准的 `{ error: "…" }`，导致 `code` 变成 `[object Object]`、原文丢失 ——
+  `invalid_grant` 认不出来，账号既不算过期也拿不到真实原因。
+- 新增 `account_disabled`（403）：`disabled_account` / `account_frozen`
+  （网页登录页「**此账户已被禁用**」）不再当 401 登录过期；
+  保持账号、带 `X-Magpie-Sign-In: kept`，文案明确写「重登不会恢复，需换号/联系客服」。
+- `refresh_token` 被拒（`invalid_grant`）时，错误文案写清「账号被禁用 vs 登录过期」两种可能。
+- ERROR-CODES 词表升到 **v1.2**；README 补账号禁用排查行。
+
 ## 0.2.1 — 2026-11-11
 
 **修复「积分到账但模型仍不可用」：套餐拒绝不再被当成积分用尽。**

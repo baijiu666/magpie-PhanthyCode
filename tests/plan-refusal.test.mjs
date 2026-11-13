@@ -100,3 +100,45 @@ test("403 + model_not_entitled → 404（模型级，不杀账号）", async () 
   assert.equal(res.status, 404)
   assert.equal(res.headers.get("x-magpie-sign-in"), null)
 })
+
+test("401 + disabled_account → 403 + kept（账号禁用不是登录过期，重登无用）", async () => {
+  const body = { error: { code: "disabled_account", message: "This account has been disabled." } }
+  const { res } = await respondWith("acct-disabled", 401, body)
+  assert.equal(res.status, 403)
+  assert.equal(res.headers.get("x-magpie-sign-in"), "kept", "不能把账号摘掉再催用户重登")
+  assert.equal(await res.text(), JSON.stringify(body), "上游原文必须保留（R7）")
+})
+
+test("refresh：禁用账号落 403 account_disabled；invalid_grant 文案写清两种可能", async () => {
+  const json = (body, status = 400) =>
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
+
+  const disabled = await PhanthyCodeAuthPlugin(
+    {},
+    { fetch: async () => json({ error: { code: "disabled_account", message: "This account has been disabled." } }) },
+  )
+  await assert.rejects(
+    () => disabled.auth.refresh({ refresh: "rt-disabled" }),
+    (error) => {
+      assert.equal(error.status, 403)
+      assert.equal(error.code, "account_disabled")
+      assert.equal(error.signIn, undefined, "不能带 signIn：重登永远恢复不了")
+      assert.match(error.message, /禁用|此账户已被禁用/)
+      return true
+    },
+  )
+
+  const invalid = await PhanthyCodeAuthPlugin(
+    {},
+    { fetch: async () => json({ error: { code: "invalid_grant", message: "Refresh token is invalid or expired." } }) },
+  )
+  await assert.rejects(
+    () => invalid.auth.refresh({ refresh: "rt-invalid" }),
+    (error) => {
+      assert.equal(error.signIn, "expired")
+      assert.match(error.message, /此账户已被禁用/, "要告诉用户去网页确认是不是账号被禁用")
+      assert.match(error.message, /重新登录/)
+      return true
+    },
+  )
+})

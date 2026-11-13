@@ -84,7 +84,7 @@ test("单次完整注册：7 字段 body、三把独立密钥、installationId �
   assert.equal(body.device_public_key, devicePair.publicKeyB64Url, "device 是独立那把")
   assert.equal(body.inference_public_key, inferencePair.publicKeyB64Url, "inference 是 sidecar 会话那把")
   assert.equal(new Set([body.public_key, body.device_public_key, body.inference_public_key]).size, 3, "三把互不相同")
-  assert.equal(body.version, "2.48.0", "官方客户端版本号")
+  assert.equal(body.version, "2.51.0", "官方客户端版本号")
 
   const expectedId = installationIdFromPublicKey(pair.publicKeyB64Url)
   assert.equal(expectedId.length, 46, "di_ + 43 字符 base64url")

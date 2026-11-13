@@ -3,8 +3,10 @@ import assert from "node:assert/strict"
 
 import {
   CODES,
+  OFFICIAL_APP_VERSION,
   OFFICIAL_UA,
   baseHeaders,
+  officialDeviceHeader,
   jsonResponse,
   errorResponse,
   upstreamError,
@@ -23,31 +25,58 @@ test("CODES 提供稳定且不可变的错误码词表", () => {
   assert.equal(CODES.quotaExhausted, "quota_exhausted")
   assert.equal(CODES.planRequired, "plan_required")
   assert.equal(CODES.deviceBindingConflict, "device_binding_conflict")
+  // v1.2：账号被服务端禁用（不是登录过期）
+  assert.equal(CODES.accountDisabled, "account_disabled")
   assert.equal(Object.isFrozen(CODES), true)
   assert.throws(() => {
     CODES.rateLimited = "changed"
   }, TypeError)
 })
 
-test("baseHeaders 用官方客户端 UA 作默认值，并允许调用方覆盖默认头", () => {
+test("baseHeaders 用官方客户端 UA 作默认值，并带 2.51.0 的来源/版本/设备指纹头", () => {
+  const headers = baseHeaders()
   // 默认值必须是**官方客户端**的 UA：`<包名>/<版本号>` 会被上游网关按
   // 「第三方客户端」拦成 403 TM.00000001（文案是「网络繁忙」）。见 AGENTS 坑 38。
   // 本服务的官方客户端是 Bun 编译的二进制，2026-11-09 抓包实测 UA 就是
   // `Bun/1.3.14` —— 反直觉，但早期 `phanthy-code-cli/2.1.0` 已被实测否证。
-  assert.deepEqual(baseHeaders(), {
-    "user-agent": OFFICIAL_UA,
-    "x-phanthy-client-source": "desktop",
-    accept: "application/json",
-  })
+  assert.equal(headers["user-agent"], OFFICIAL_UA)
   assert.equal(OFFICIAL_UA, "Bun/1.3.14")
   assert.match(OFFICIAL_UA, /^Bun\/\d+\.\d+\.\d+$/)
   assert.ok(!OFFICIAL_UA.startsWith("magpie"))
-  assert.deepEqual(baseHeaders({ "user-agent": "vendor/1.2", accept: "text/event-stream", origin: "https://example.com" }), {
-    "user-agent": "vendor/1.2",
-    "x-phanthy-client-source": "desktop",
-    accept: "text/event-stream",
-    origin: "https://example.com",
+  // 官方桌面端 2.51.0 的固定头：少任何一个，服务端「用量」页的来源/OS 就对不上。
+  assert.equal(headers["x-app"], "cli")
+  assert.equal(headers["x-phanthy-client-source"], "desktop")
+  assert.equal(headers["x-phanthy-client-version"], "2.51.0")
+  assert.equal(OFFICIAL_APP_VERSION, "2.51.0")
+  assert.equal(headers.accept, "application/json")
+  const device = JSON.parse(Buffer.from(headers["x-phanthy-cli-device"], "base64url").toString("utf8"))
+  assert.equal(device.version, 1)
+  assert.equal(device.cliVersion, "2.51.0")
+  assert.equal(typeof device.platform, "string")
+  assert.equal(typeof device.arch, "string")
+  assert.equal(typeof device.osRelease, "string")
+  assert.ok(Array.isArray(device.ipCandidates))
+
+  const overridden = baseHeaders({ "user-agent": "vendor/1.2", accept: "text/event-stream", origin: "https://example.com" })
+  assert.equal(overridden["user-agent"], "vendor/1.2")
+  assert.equal(overridden.accept, "text/event-stream")
+  assert.equal(overridden.origin, "https://example.com")
+  assert.equal(overridden["x-app"], "cli")
+})
+
+test("officialDeviceHeader 可注入固定平台，IPv4 候选与版本字段可解码", () => {
+  const value = officialDeviceHeader({
+    platform: "win32",
+    arch: "x64",
+    release: "10.0.26300",
+    interfaces: { eth0: [{ family: "IPv4", address: "203.0.113.10" }, { family: "IPv6", address: "::1" }] },
   })
+  const device = JSON.parse(Buffer.from(value, "base64url").toString("utf8"))
+  assert.deepEqual(device.ipCandidates, ["203.0.113.10"])
+  assert.equal(device.platform, "win32")
+  assert.equal(device.arch, "x64")
+  assert.equal(device.osRelease, "10.0.26300")
+  assert.equal(device.cliVersion, "2.51.0")
 })
 
 test("jsonResponse 返回 JSON，并允许覆盖 Content-Type", async () => {

@@ -3,7 +3,10 @@
 > 来源：`claude-sidecar.exe`（Bun 单文件，内嵌完整 JS 源码）与 `PhanthyWork.exe`（Tauri Rust）。
 > 取证方式：字符串定位 + 上下文反编译（`scripts/dump-sidecar-ctx.mjs`），**未运行任何 exe**。
 > 对应实现：`fetch` 桥 `bd3`、证明头 `rw8`、令牌校验 `lw8`。
-> 首次写成：2026-11-09。凡本文件与代码冲突，以本文件列出的二进制证据为准，并同步修代码。
+> 首次写成：2026-11-09。**2026-11-12 按桌面端 2.51.0 复核：canonical 仍是 12 段，
+> 新增 `x-app` / `x-phanthy-client-source` / `x-phanthy-client-version` /
+> `x-phanthy-cli-device` 四个头（见 §二之二）。** 凡本文件与代码冲突，以本文件列出的
+> 二进制证据为准，并同步修代码。
 
 ---
 
@@ -61,6 +64,35 @@ Object.assign(headers, rw8(method, pathname, rawBody, headers))
 
 **要点**：证明头由桥**重新生成**，客户端自己带的一律删掉再覆盖。
 
+### 二之二 · 来源 / 客户端版本 / 设备指纹（2.51.0 新增）
+
+官方桌面端 2.51.0 的 sidecar 在转发到云端时**固定带**：
+
+```js
+{
+  "x-app": "cli",
+  "x-phanthy-client-source": "desktop",       // Yg3(): 桌面端 = "desktop"，否则 "cli"
+  "x-phanthy-client-version": "2.51.0",       // PHANTHY_CODE_CLIENT_VERSION = APP_VERSION
+  "x-phanthy-cli-device": base64url(JSON.stringify({
+    version: 1,
+    platform: process.platform,               // "win32"
+    arch: process.arch,                       // "x64"
+    osRelease: os.release(),                  // "10.0.26300"
+    cliVersion: "2.51.0",
+    ipCandidates: [IPv4 地址…],               // 本机网卡候选
+  })),
+}
+```
+
+服务端「用量」页的两列 **来源 / OS** 就由 `x-phanthy-client-source` 和
+`x-phanthy-cli-device` 里的 `platform` / `osRelease` 推导。插件 0.2.3 之前只发
+`x-phanthy-client-source: desktop`，没有设备指纹头 —— 服务端看到「来源=桌面端、
+OS 为空、版本还是 2.48.0」的异常组合，风控会把账号记账（2026-11-13 账号被封的
+最可能触发点）。
+
+⚠ 设备指纹只含平台 / 架构 / 系统版本 / 本机 IPv4 候选，**不含任何对话内容**；
+与官方客户端采集的字段完全一致。
+
 ---
 
 ## 三、四个证明头（`rw8`）
@@ -75,7 +107,7 @@ Object.assign(headers, rw8(method, pathname, rawBody, headers))
 ```
 
 ⚠ `x-phanthy-desktop-session` 放的是**推理令牌本身**，不是任何 sessionId。
-（插件当前实现写的是 `installation.sessionId`，是错的。）
+（插件实现已按此写：`headers["x-phanthy-desktop-session"] = inferenceToken`。）
 
 签名私钥是**推理密钥**（即 `inference_public_key` 对应的私钥），不是 identity、也不是 device。
 

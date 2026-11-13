@@ -10,7 +10,7 @@ import { ApiError, errorCodeFor, isQuotaRefusal } from "../src/api.mjs"
 import { CatalogShapeError } from "../src/catalog.mjs"
 import { BASE } from "../src/context.mjs"
 import { PROFILE_PATH, fetchCatalog, fetchProfile, fetchUsage, request } from "../src/phanthy-api.mjs"
-import { OFFICIAL_UA } from "../src/http.mjs"
+import { OFFICIAL_APP_VERSION, OFFICIAL_UA } from "../src/http.mjs"
 import { sign as signBytes } from "node:crypto"
 import { generateEd25519KeyPair, importPublicKey, v1Canonical, verifyCanonical } from "../src/proof.mjs"
 
@@ -50,6 +50,10 @@ test("GET：Bearer + 官方客户端 UA + 超时；不把 magpie 的 UA 透传�
   assert.equal(calls[0].init.headers["user-agent"], "Bun/1.3.14")
   assert.equal(calls[0].init.headers["user-agent"], OFFICIAL_UA)
   assert.equal(calls[0].init.headers["x-phanthy-client-source"], "desktop")
+  // 官方桌面端 2.51.0 的版本/设备指纹头：服务端「用量」页的来源/OS 靠它们
+  assert.equal(calls[0].init.headers["x-app"], "cli")
+  assert.equal(calls[0].init.headers["x-phanthy-client-version"], OFFICIAL_APP_VERSION)
+  assert.ok(calls[0].init.headers["x-phanthy-cli-device"])
   assert.ok(!String(calls[0].init.headers["user-agent"]).startsWith("magpie"))
   assert.ok(calls[0].init.signal, "每个请求都必须带超时 signal")
   // L-5：跨站 302 会剥掉 authorization，但**会转发** x-desktop-* 签名头
@@ -93,6 +97,12 @@ test("状态码 → 词表 code 的映射表（覆盖 ERROR-CODES §3 的每一�
   assert.equal(errorCodeFor(400, {}), "invalid_request")
   assert.equal(errorCodeFor(400, { error: { message: "content audit failed" } }), "audit_blocked")
   assert.equal(errorCodeFor(401, {}), "session_expired")
+  assert.equal(
+    errorCodeFor(401, { error: { code: "disabled_account", message: "This account has been disabled." } }),
+    "account_disabled",
+    "账号禁用优先于 401 的登录过期",
+  )
+  assert.equal(errorCodeFor(403, { error: { code: "account_frozen" } }), "account_disabled")
   assert.equal(errorCodeFor(402, {}), "quota_exhausted")
   assert.equal(errorCodeFor(403, {}), "upstream_error")
   assert.equal(errorCodeFor(403, { error: { message: "no active plan" } }), "plan_required")

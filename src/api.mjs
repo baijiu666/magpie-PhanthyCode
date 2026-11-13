@@ -17,8 +17,9 @@
 //   429              → 限流，可退避重试
 //   5xx              → 上游抖动，可重试
 
-import { CODE_VALUES, CODES, OFFICIAL_CLIENT_SOURCE, OFFICIAL_UA, isLoginBroken } from "./http.mjs"
+import { CODE_VALUES, CODES, baseHeaders, isLoginBroken } from "./http.mjs"
 import { trustedUrlOf } from "./origin.mjs"
+import { isAccountDisabled } from "./status.mjs"
 
 /** 云端给的业务错误。带上 status 与 code，调用方才能分流。 */
 export class ApiError extends Error {
@@ -39,17 +40,12 @@ export const TIMEOUT = { short: 10_000, long: 120_000, stream: 300_000 }
  * 鉴权头。云端对 `/api/phanthy_code/*`、`/api/oauth/usage` 这类数据端点
  * 用的是 OAuth 的 access token（`Authorization: Bearer`），与模型请求同一个 Bearer。
  *
- * ⚠ UA 用**官方客户端的 UA**（`Bun/1.3.14` + `x-phanthy-client-source: desktop`，
- *   2026-11-09 抓包实测）：
- *   写成 `<包名>/<版本号>` 会被网关按第三方客户端拦（AGENTS 坑 38）。
+ * 头字段统一走 {@link baseHeaders}：官方客户端的 UA + `x-app` + 来源 + 客户端版本 +
+ * 设备指纹（`x-phanthy-cli-device`）。少任何一个，账号在服务端风控里都像
+ * 「来源=桌面端但 OS/版本缺失」的异常客户端（2026-11-12 桌面端 2.51.0 实证）。
  */
 export function headersFor(auth = {}, extra = {}) {
-  const headers = {
-    "content-type": "application/json",
-    accept: "application/json",
-    "user-agent": OFFICIAL_UA,
-    "x-phanthy-client-source": OFFICIAL_CLIENT_SOURCE,
-  }
+  const headers = baseHeaders({ "content-type": "application/json" })
   const token = auth?.access || auth?.token || auth?.key
   if (token) headers.authorization = `Bearer ${token}`
   return Object.assign(headers, extra)
@@ -88,7 +84,13 @@ export async function read(res, url = "") {
     const code = KNOWN_CODES.has(upstreamCode) ? upstreamCode : errorCodeFor(res.status, body)
     const message =
       String(body?.error?.message ?? body?.message ?? body?.detail ?? "").trim() || `HTTP ${res.status}`
-    throw Object.assign(new ApiError(message, { status: res.status, code, url, body }), { upstreamCode })
+    // 词表里 `account_disabled` 只配 403；上游可能用 401 表达「账号被禁用」——
+    // 401 会让宿主停用账号并催用户重登，而重登永远恢复不了。统一成 403。
+    const status = code === CODES.accountDisabled ? 403 : res.status
+    throw Object.assign(new ApiError(message, { status, code, url, body }), {
+      upstreamCode,
+      vendorStatus: res.status,
+    })
   }
   return body
 }
@@ -109,6 +111,9 @@ const KNOWN_CODES = new Set(CODE_VALUES)
  */
 export function errorCodeFor(status, body) {
   const text = `${body?.error?.code ?? ""} ${body?.error?.message ?? ""} ${body?.message ?? ""}`.toLowerCase()
+  // 账号被禁用 / 冻结优先于状态码：它可能是 401（像登录过期）也可能是 403。
+  // 词表里只配 403 `account_disabled`，调用方需要按 `status` 归一（见 `read()`）。
+  if (isAccountDisabled(text)) return CODES.accountDisabled
   switch (Number(status)) {
     case 400:
       return /audit|risk|content.?policy|违规|风控/.test(text) ? CODES.auditBlocked : CODES.invalidRequest

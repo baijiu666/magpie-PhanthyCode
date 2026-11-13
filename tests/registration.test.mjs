@@ -109,9 +109,9 @@ test("请求体字段顺序与官方客户端注入顺序一致", () => {
   assert.equal(body.edition, "phanthy_work")
 })
 
-test("body.version 是**官方客户端**版本号 2.48.0（不是插件版本）", () => {
-  assert.equal(PLUGIN_VERSION, "2.48.0")
-  assert.equal(registrationBody({ publicKey: "P", devicePublicKey: "D", deviceSignature: "S", inferencePublicKey: "I" }).version, "2.48.0")
+test("body.version 是**官方客户端**版本号 2.51.0（不是插件版本）", () => {
+  assert.equal(PLUGIN_VERSION, "2.51.0")
+  assert.equal(registrationBody({ publicKey: "P", devicePublicKey: "D", deviceSignature: "S", inferencePublicKey: "I" }).version, "2.51.0")
   // 插件自己的版本在 package.json，两者互不代表；这里只防「有人把它改回 0.1.0」
   assert.notEqual(PLUGIN_VERSION, "0.1.0")
 })

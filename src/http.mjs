@@ -2,13 +2,16 @@
 //
 // 这里只放与厂商无关的协议工具。上游地址、鉴权方式和业务码仍留在各插件的 api.mjs。
 
-import { isModelUnserved } from "./status.mjs"
+import os from "node:os"
+
+import { isAccountDisabled, isModelUnserved } from "./status.mjs"
 
 /**
  * 错误码词表：status 决定宿主如何分流，code 供程序判断，message 给人看。
  *
- * **唯一真源是 `ERROR-CODES.md §3`**（v1.1）。这里的键必须与那份文档一一对应：
+ * **唯一真源是 `ERROR-CODES.md §3`**（v1.2）。这里的键必须与那份文档一一对应：
  *   · `quota_exhausted` / `plan_required`（402 / 套餐类 403）已在 §3 登记（v1.1）
+ *   · `account_disabled`（403 账号被服务端禁用）在 §3 登记（v1.2）
  *   · `device_binding_conflict`（409 账号级设备绑定）同样在 §3 登记（v1.1）
  * 加码要改那份文档 + 这份表 + `scripts/check-error-codes.mjs`（它直接从本文件读词表）。
  */
@@ -22,6 +25,7 @@ export const CODES = Object.freeze({
   deviceBindingConflict: "device_binding_conflict", // 409 账号级设备绑定（终态）
   quotaExhausted: "quota_exhausted", // 402 额度用尽（不杀账号、不重试）
   planRequired: "plan_required", // 403 套餐到期 / 未订阅
+  accountDisabled: "account_disabled", // 403 账号被服务端禁用 / 冻结（重登无用）
   rateLimited: "rate_limited", // 429
   upstreamUnavailable: "upstream_unavailable", // 503 上游 5xx
   upstreamTimeout: "upstream_timeout", // 504 超时 / 流被截断
@@ -56,6 +60,74 @@ export const OFFICIAL_UA = "Bun/1.3.14"
 export const OFFICIAL_CLIENT_SOURCE = "desktop"
 
 /**
+ * 官方桌面端版本 —— 注册 body 的 `version` 和 `x-phanthy-client-version` 都用它。
+ *
+ * 2026-11-12 的桌面端是 **2.51.0**（`PhanthyWork.exe` 文件版本 / `Mo()` 的
+ * `return "2.51.0"`）。旧值 2.48.0 已经落后两个小版本：服务端把「来源=桌面端
+ * 但版本对不上」的客户端当异常，风控会记账。
+ *
+ * ⚠ 它**不是**插件版本（package.json 是 0.2.x）；改它等于冒充另一个桌面端版本，
+ *   官方发新版要跟着改。
+ */
+export const OFFICIAL_APP_VERSION = "2.51.0"
+
+/**
+ * 官方桌面端 2.51.0 的 `x-phanthy-cli-device` 设备指纹头。
+ *
+ * sidecar 静态反编译（`claude-sidecar.exe`，2026-11-12）：
+ *
+ *   base64url(JSON.stringify({
+ *     version: 1, platform, arch, osRelease, cliVersion,
+ *     ipCandidates: [IPv4…],
+ *   }))
+ *
+ * 服务端「用量」页的 **来源 / OS** 两列就是由它和 `x-phanthy-client-source`
+ * 推导的。插件以前只发 `x-phanthy-client-source: desktop`、不发这个头：
+ * 服务端看到「桌面端但没有 OS」的异常组合，风控/封号会把它算进去。
+ *
+ * 字段与官方客户端保持一致；`ipCandidates` 是本机 IPv4 候选地址（官方同样采集），
+ * 不含任何对话内容。测试可注入 platform/arch/release/interfaces 固定输出。
+ *
+ * @param {{platform?: string, arch?: string, release?: string, interfaces?: object}} [options]
+ * @returns {string} base64url(JSON)
+ */
+export function officialDeviceHeader({
+  platform = process.platform,
+  arch = process.arch,
+  release = os.release(),
+  interfaces = os.networkInterfaces(),
+} = {}) {
+  let ipCandidates = []
+  try {
+    ipCandidates = Object.values(interfaces ?? {})
+      .flatMap((rows) => rows ?? [])
+      .filter((row) => row?.family === "IPv4")
+      .map((row) => row.address)
+  } catch {
+    // 网卡枚举失败不是请求错误：空数组比整条请求失败好
+  }
+  return Buffer.from(
+    JSON.stringify({
+      version: 1,
+      platform: String(platform ?? ""),
+      arch: String(arch ?? ""),
+      osRelease: String(release ?? ""),
+      cliVersion: OFFICIAL_APP_VERSION,
+      ipCandidates,
+    }),
+    "utf8",
+  ).toString("base64url")
+}
+
+let cachedDeviceHeader
+
+/** 进程内只算一次设备指纹（网卡枚举不便宜，且运行期不会变） */
+export function defaultDeviceHeader() {
+  cachedDeviceHeader ??= officialDeviceHeader()
+  return cachedDeviceHeader
+}
+
+/**
  * 构造公共请求头。UA 默认取 {@link OFFICIAL_UA}；调用方可用 extra 显式覆盖任意默认值。
  *
  * @param {Record<string, string>} [extra] 额外请求头，同名项优先
@@ -64,7 +136,10 @@ export const OFFICIAL_CLIENT_SOURCE = "desktop"
 export function baseHeaders(extra = {}) {
   return {
     "user-agent": OFFICIAL_UA,
+    "x-app": "cli",
     "x-phanthy-client-source": OFFICIAL_CLIENT_SOURCE,
+    "x-phanthy-client-version": OFFICIAL_APP_VERSION,
+    "x-phanthy-cli-device": defaultDeviceHeader(),
     accept: "application/json",
     ...extra,
   }
@@ -202,6 +277,9 @@ export function retryAfter(response, attempt = 0, { now = Date.now } = {}) {
  */
 export function isLoginBroken(status, body) {
   const text = errorText(body).toLowerCase()
+  // 账号被禁用 / 冻结**不是**登录过期：重登不会恢复，宿主也不该把账号摘掉后再让用户
+  // 反复登录（网页登录页只会一直显示「此账户已被禁用」）。改写后的状态是 403 + kept。
+  if (isAccountDisabled(text)) return false
   if (Number(status) === 401) {
     const authish = /token|key|session|login|登录/.test(text)
     if (authish) return true

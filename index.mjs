@@ -70,7 +70,14 @@ import { ensureInstallation, readInstallation, saveInstallation } from "./src/de
 import { ensureInstallationReady, isInstallationReady } from "./src/production-auth.mjs"
 import { launchIsolatedLogin } from "./src/isolated-login.mjs"
 import { detectLocalLogin, readImportedAccess, summarizeDetection } from "./src/local-import.mjs"
-import { OFFICIAL_UA, isLoginBroken } from "./src/http.mjs"
+import {
+  CODES,
+  OFFICIAL_APP_VERSION,
+  OFFICIAL_CLIENT_SOURCE,
+  OFFICIAL_UA,
+  defaultDeviceHeader,
+  isLoginBroken,
+} from "./src/http.mjs"
 import { createInviteSourceStore, parseInviteShareCode } from "./src/invite-source.mjs"
 import {
   buildInviteLoginUrl,
@@ -101,11 +108,22 @@ import {
 } from "./src/proof.mjs"
 import { QuotaShapeError } from "./src/quota.mjs"
 import { createRefreshLock } from "./src/refresh-lock.mjs"
-import { rewriteRefusal } from "./src/status.mjs"
+import { rewriteRefusal, isAccountDisabled } from "./src/status.mjs"
 import { buildUsageReport } from "./src/usage-windows.mjs"
 import { createUsageCache } from "./src/usage-cache.mjs"
 
 const ANTHROPIC_VERSION = "2023-06-01"
+
+/**
+ * 登录失效的统一文案。
+ *
+ * `invalid_grant` 分不出「登录过期」和「账号被服务端禁用」——两者都是刷新令牌被拒。
+ * 所以文案必须把两种可能都写出来：只写「请重新登录」会让被禁用的用户按提示重登，
+ * 而网页登录页永远只回「此账户已被禁用」，形成死循环。
+ */
+const SIGN_IN_EXPIRED_MESSAGE =
+  "登录已失效：refresh_token 被服务端拒绝。若是登录过期，请重新登录；" +
+  "若网页登录页显示「此账户已被禁用」，则是账号被服务端禁用 —— 重登不会恢复，请换号或联系客服。"
 
 // ═══ 邀请模式（provider 级开关）════════════════════════════════════════
 //
@@ -220,6 +238,8 @@ const HOST_HEADERS_TO_DROP = [
   "x-api-key",
   "user-agent",
   "x-phanthy-desktop-session",
+  "x-phanthy-session",
+  "x-phanthycode-session",
   "x-phanthy-proof-signature",
   "x-phanthy-proof-nonce",
   "x-phanthy-proof-timestamp",
@@ -745,7 +765,19 @@ export const PhanthyCodeAuthPlugin = async (_ctx = {}, _options = {}) => {
             metadata,
           }
         } catch (error) {
-          if (isCredentialRejected(error)) throw asSignInExpired("登录已失效，请重新登录")
+          // 账号被禁用 / 冻结：重登不会恢复，不能走 `signIn: expired`（宿主会催用户
+          // 重新登录，而网页登录页永远只回「此账户已被禁用」）。落 403 + 词表内 code，
+          // 保持账号但把真实原因交给用户。
+          const text = `${error?.code ?? ""} ${error?.message ?? ""} ${JSON.stringify(error?.body ?? "")}`
+          if (isAccountDisabled(text)) {
+            throw new ApiError(
+              "账号已被服务端禁用（disabled_account），这不是登录过期 —— " +
+                "重新登录不会恢复；请换号，或联系 PhanthyCode 客服申诉。" +
+                (error?.message ? ` 上游原文：${String(error.message).slice(0, 200)}` : ""),
+              { status: 403, code: CODES.accountDisabled, body: error?.body },
+            )
+          }
+          if (isCredentialRejected(error)) throw asSignInExpired(SIGN_IN_EXPIRED_MESSAGE)
           throw error
         }
       },
@@ -782,7 +814,7 @@ export const PhanthyCodeAuthPlugin = async (_ctx = {}, _options = {}) => {
 
             const fresh = await getAuth()
             const bearer = bearerOf(fresh)
-            if (!bearer) throw asSignInExpired("登录已失效，请重新登录")
+            if (!bearer) throw asSignInExpired(SIGN_IN_EXPIRED_MESSAGE)
 
             const method = String(init?.method ?? req?.method ?? "POST").toUpperCase()
             const incoming = new Headers(init?.headers ?? req?.headers ?? {})
@@ -814,6 +846,13 @@ export const PhanthyCodeAuthPlugin = async (_ctx = {}, _options = {}) => {
               "content-type": "application/json",
               "anthropic-version": ANTHROPIC_VERSION,
               "user-agent": OFFICIAL_UA,
+              // 官方桌面端 2.51.0 的固定头（sidecar 静态反编译）：来源 / 客户端版本 /
+              // 设备指纹。少了它们，服务端「用量」页的来源=桌面端但 OS 为空，
+              // 风控会把账号当异常客户端（2026-11-12 桌面端更新后的实证）。
+              "x-app": "cli",
+              "x-phanthy-client-source": OFFICIAL_CLIENT_SOURCE,
+              "x-phanthy-client-version": OFFICIAL_APP_VERSION,
+              "x-phanthy-cli-device": defaultDeviceHeader(),
             }
             // 键统一小写：HTTP 头名大小写不敏感，但下面要按名字删/改写，
             // 保留原大小写会出现「删了 `X-Phanthy-Expert-Id`、又发出去一份 `x-phanthy-expert-id`」。
@@ -826,7 +865,11 @@ export const PhanthyCodeAuthPlugin = async (_ctx = {}, _options = {}) => {
             // 官方桥的 ①：`x-phanthy-session` 摊成会话三件套（PROTOCOL-INFERENCE.md §二）。
             // 会话元数据表（expert / skill）在 sidecar 内存里，插件拿不到 —— 拿不到就写空串，
             // canonical 后三段本来就允许空（少写一段会变成另一个串）。
-            const phanthySession = incoming.get("x-phanthy-session")
+            //
+            // ⚠ 同时认 `x-phanthycode-session`：本插件的 provider id 是 `phanthycode`，
+            //   `chat.headers` 发的是 `x-phanthycode-session`；只读旧名会让会话段永远为空。
+            const phanthySession =
+              incoming.get("x-phanthy-session") || incoming.get("x-phanthycode-session")
             if (phanthySession) {
               headers["x-claude-code-session-id"] = phanthySession
               delete headers["x-phanthy-expert-id"]
@@ -969,7 +1012,7 @@ export const PhanthyCodeAuthPlugin = async (_ctx = {}, _options = {}) => {
             // （官方客户端同判据：model_not_allowed / not allowed for this plan）。
             // 不先归一化，magpie 会把 402 当成「整个账号没额度」——用户看到的就是
             // 「积分到账但模型仍不可用」。映射规则见 `src/status.mjs` 的 classifyRefusal。
-            const classified = await rewriteRefusal(res, { statuses: [400, 402, 403, 422] })
+            const classified = await rewriteRefusal(res, { statuses: [400, 401, 402, 403, 422] })
             return await withSignInHint(classified)
           },
         }
@@ -995,7 +1038,7 @@ export const PhanthyCodeAuthPlugin = async (_ctx = {}, _options = {}) => {
           // 吞成 usage.error 就又会变成「GUI 坏了但日志里什么都没有」（审计 F7）。
           if (error instanceof QuotaShapeError) throw error
           // 上游失败 → 让卡片显示原因。抛出去 magpie 只会记成「读取失败」。
-          if (isAuthFailure(error)) return { error: "登录已失效，请重新登录", windows: [] }
+          if (isAuthFailure(error)) return { error: SIGN_IN_EXPIRED_MESSAGE, windows: [] }
           return { error: String(error?.message ?? error), windows: [] }
         }
 
@@ -1036,7 +1079,7 @@ export const PhanthyCodeAuthPlugin = async (_ctx = {}, _options = {}) => {
             try {
               installation = await ensureInstallationReady({ account, auth, fetchImpl })
             } catch (error) {
-              if (isAuthFailure(error)) throw asSignInExpired("登录已失效，请重新登录")
+              if (isAuthFailure(error)) throw asSignInExpired(SIGN_IN_EXPIRED_MESSAGE)
               return { outcome: "failed", message: checkinFailureMessage(error) }
             }
           }
@@ -1117,7 +1160,7 @@ export const PhanthyCodeAuthPlugin = async (_ctx = {}, _options = {}) => {
           // 读不到状态不等于失败：直接往下走 claim，让服务端说了算
 
           const result = await daily.claim(auth, identity)
-          if (result.outcome === "signIn") throw asSignInExpired("登录已失效，请重新登录")
+          if (result.outcome === "signIn") throw asSignInExpired(SIGN_IN_EXPIRED_MESSAGE)
           // 真正领取之后：
           //   · `claimed` = 刚领到，`result.credit` 就是这次给的
           //   · `done`    = 409 今天已领，`reconcileCheckin` 拿不到金额 ——
@@ -1183,7 +1226,7 @@ export const PhanthyCodeAuthPlugin = async (_ctx = {}, _options = {}) => {
           })
         } catch (error) {
           // 登录被拒 → 标记账号（这是唯一该抛 signIn 的分支）
-          if (isAuthFailure(error)) throw asSignInExpired("登录已失效，请重新登录")
+          if (isAuthFailure(error)) throw asSignInExpired(SIGN_IN_EXPIRED_MESSAGE)
           // 上游抖动 / 形状不符 → 上次快照 → 静态表（顺序不能反，快照才代表这个账号）
           const snapshot = catalogCache.lastSnapshot(cacheKey)
           return snapshot ?? fallback

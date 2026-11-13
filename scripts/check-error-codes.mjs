@@ -34,6 +34,7 @@ const FALLBACK_CODES = [
   "device_binding_conflict",
   "quota_exhausted",
   "plan_required",
+  "account_disabled",
   "rate_limited",
   "upstream_unavailable",
   "upstream_timeout",

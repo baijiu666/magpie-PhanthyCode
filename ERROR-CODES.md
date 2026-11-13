@@ -50,9 +50,9 @@
 
 ---
 
-## 3. error code 词表（v1.1 · 冻结）
+## 3. error code 词表（v1.2 · 冻结）
 
-`code` 是机器读的稳定标识，**只能取下列值**。加码要改本文件并升版本（v1.1 → v1.2），不许各插件自己造词。
+`code` 是机器读的稳定标识，**只能取下列值**。加码要改本文件并升版本（v1.2 → v1.3），不许各插件自己造词。
 插件侧的镜像表在 `src/http.mjs` 的 `CODES`，`scripts/check-error-codes.mjs` 直接从那里读词表 ——
 三处（本文件 / 运行时常量 / 门禁）必须一致（审计 F3 的成因就是它们各写一份）。
 
@@ -73,6 +73,7 @@
 | `device_binding_conflict` | 409 | ❌ | ❌ | **账号级设备绑定**：该 installation id 已绑定官方桌面端公钥，服务端不接受第二台设备（v1.1 新增，2026-11-08 真实 409 实测） | `409 desktop_installation_conflict` |
 | `quota_exhausted` | 402 | ❌ | ❌ | 额度 / 积分用尽，要充值或等重置（v1.1 新增） | 上游 `402 insufficient_credits` |
 | `plan_required` | 403 | ❌ | ❌ | 套餐到期 / 未订阅（v1.1 新增） | 上游 403 带 `missing_or_expired_plan` / `no active plan` |
+| `account_disabled` | 403 | ❌ | ✅（换号） | **账号被服务端禁用 / 冻结**，不是登录过期 —— 重新登录不会恢复（v1.2 新增） | 上游 `disabled_account` / `account_frozen`；网页登录页「此账户已被禁用」 |
 
 **`internal_error` 必须和 `upstream_error` 分开**：前者是「我们的问题，报给作者」，后者是「上游的问题，换号试试」。混在一起，永远没人修插件。
 
