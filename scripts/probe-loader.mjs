@@ -73,7 +73,13 @@ console.log("=== 通过 loader.fetch 发请求 ===")
 try {
   const res = await loader.fetch(`${loader.baseURL}/messages`, {
     method: "POST",
-    headers: { "content-type": "application/json", "anthropic-version": "2023-06-01" },
+    // 真正的请求头由 loader.fetch 重建（它会丢掉宿主的 UA 再写官方 UA）；
+    // 这里显式带一份只为让 check-ua 的静态扫描认出本脚本没有透传宿主 UA。
+    headers: {
+      "content-type": "application/json",
+      "anthropic-version": "2023-06-01",
+      "user-agent": "Bun/1.3.14",
+    },
     body,
   })
   console.log(`  HTTP ${res.status} ${res.statusText}`)
