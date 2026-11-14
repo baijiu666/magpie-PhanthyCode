@@ -12,23 +12,23 @@
 |---|---|
 | 仓库 | `baijiu666/magpie-PhanthyCode`（上游 `main`；本地修复工作树） |
 | npm 包名 | `magpie-phanthycode`（`scripts/publish-npm.mjs` 的 `PUBLISH_AS`） |
-| 当前版本 | `0.2.0` |
+| 当前版本 | `0.2.4` |
 | provider id | `phanthycode` |
 | 定位 | 把 `code.phanthy.com` 的模型接进 magpie / OpenCode：官方 OAuth + PKCE、自己的 ed25519 设备身份、模型目录、额度；**不依赖桌面端** |
 | 静态逆向基准 | `PhanthyWork-windows-x64.exe`（2026-11-04，53,338,570 B）—— 协议结论的出处见 `src/proof.mjs` / `src/registration.mjs` / `src/catalog.mjs` 的文件头 |
 
-## 二、当前状态（2026-11-09）
+## 二、当前状态（2026-11-14）
 
 ```text
-分支        feat/invite-mode（基于 0.1.1 修复提交；未 commit / push）
-版本        0.2.0（本地修复版；未发 npm、未推远端）
-本批范围    邀请协议 + 邀请源（最新 / 首选 / 预留）+ invite_mode 顶部开关；详见 CHANGELOG 0.2.0
+分支        fix/resume-authorize-fallback（基于 0.2.3；PR #7）
+版本        0.2.4（0.2.2 账号禁用语义 + 0.2.3 桌面端 2.51.0 请求头 + 0.2.4 继续授权兜底）
+本批范围    账号禁用 403 / 2.51.0 来源·版本·设备指纹头 / 登录丢 next 的同 profile 补授权；详见 CHANGELOG
 ```
 
 | 资产 | 数量 |
 |---|---|
-| `src/` 模块 | 44 个（装配链可达 33 个，其余见第八节决策） |
-| `tests/` 文件 | 59 个（740 条用例全过） |
+| `src/` 模块 | 45 个（装配链可达 34 个，其余见第八节决策） |
+| `tests/` 文件 | 62 个（762 条用例全过） |
 | `HOOKS.md` | 14 章字段级钩子契约（一～十四，含四之一、四之二、九之二/九之三、十一之二/之三） |
 | AGENTS.md 坑表 | 43 条（坑表编号 14 出现两次，是原稿如此） |
 | `index.mjs` | 只做九项钩子装配 + 邀请模式接线 + 请求期 / 账号辅助函数 |

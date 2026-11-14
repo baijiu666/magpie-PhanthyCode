@@ -6,7 +6,7 @@ import { RESUME_PATH, RESUME_CSP, openInProfile, renderResumePage } from "../src
 const results = []
 const ok = (name) => results.push(`PASS  ${name}`)
 
-// ① 页面渲染：待授权态带按钮 + 5 秒自刷新；完成态不带按钮、不带刷新
+// ① 页面渲染：待授权态带按钮 + 25 秒自刷新；完成态不带按钮、不带刷新
 const pending = renderResumePage({ authorizeUrl: "https://code.phanthy.com/oauth/authorize?a=1&b=2" })
 assert.match(pending, /继续授权/)
 assert.match(pending, /href="https:\/\/code\.phanthy\.com\/oauth\/authorize\?a=1&amp;b=2"/, "href 必须转义 & ")
