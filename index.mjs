@@ -97,6 +97,8 @@ import {
 import { generatePkce, randomState, startLoopback } from "./src/oauth-pkce.mjs"
 import { assertTrustedUrl } from "./src/origin.mjs"
 import { fetchCatalog, fetchProfile, request as phanthyRequest } from "./src/phanthy-api.mjs"
+// 本地补丁：登录页会丢掉 `next`（第二个号停在 /account），用同 profile 的「继续授权」页补一步。
+import { RESUME_CSP, RESUME_PATH, openInProfile, renderResumePage } from "./src/resume-window.mjs"
 import { createDailyActivity, dailyLoginReward, dailyLoginStreak } from "./src/activity.mjs"
 import {
   importPrivateKey,
@@ -220,6 +222,24 @@ const INVITE_HARVEST_TIMEOUT_MS = 2_000
  */
 const FALLBACK_LOGIN_NOTE =
   "没能打开独立登录窗口（没找到 Chromium / 启动失败 / 被已有的浏览器实例接管），已改用你的默认浏览器打开授权页。"
+
+/**
+ * 【本地补丁】「继续授权」窗口的登场时机（毫秒，相对点「+」）。
+ *
+ * 为什么要它：站点在**已登录**状态下会把 `/login?next=<授权URL>` 里的 `next` 丢掉，
+ * 页面停在 `/account`，`/oauth/callback` 永远不会被访问（真机 2026-11-14，第二个号）。
+ * 而 authorize 只要**再被打一次**（此时 profile 里已有会话）就会立刻发 code。
+ *
+ * 为什么不立刻开：正常流程（第一个号）根本不需要这一页，一上来就多弹一个窗口是纯打扰。
+ * 40 秒足够大多数人登完；到点还在等，才在同一个 profile 里多开一页把按钮递到用户手边。
+ * 那一页自己也会 25 秒后自动试一次授权（见 `src/resume-window.mjs`），多数情况连点都不用点。
+ */
+const RESUME_WINDOW_DELAY_MS = 40_000
+
+/** 【本地补丁】排上了「继续授权」窗口时追加的说明。 */
+const RESUME_NOTE =
+  "如果 40 秒后还在等，插件会在同一个独立窗口里多开一页「继续授权」：它会先自动试一次，" +
+  "不成功就点页面上的按钮（只对刚登录的那个账号有效，换号请回 magpie 重新点「+」）。"
 
 
 /**
@@ -477,9 +497,34 @@ export const PhanthyCodeAuthPlugin = async (_ctx = {}, _options = {}) => {
           async authorize(inputs) {
             const state = randomState()
             const pkce = generatePkce()
-            const listener = await startLoopback({ state, path: CALLBACK_PATH })
+            /**
+             * 【本地补丁】「继续授权」页要用这一次的 authorize URL，而它必须等 listener
+             * 起来（redirect_uri 带随机端口）才拼得出来 —— 用闭包变量穿过去，页面现取。
+             */
+            let bridgeAuthorizeUrl = ""
+            const listener = await startLoopback({
+              state,
+              path: CALLBACK_PATH,
+              bridge: {
+                path: RESUME_PATH,
+                csp: RESUME_CSP,
+                html: ({ done }) => renderResumePage({ authorizeUrl: bridgeAuthorizeUrl, done }),
+              },
+            })
             /** 隔离窗口句柄；`ok:false` 表示「没开成」，不是「不能登录」。 */
             let launch = null
+            /**
+             * 【本地补丁】自动补跳的定时器。三条出口（成功 / 失败 / 用户关窗）都必须清掉，
+             * 否则点几次「+」就攒一堆定时器，在后台反复开窗口。
+             */
+            const resumeTimers = []
+            const stopResumeTimers = () => {
+              while (resumeTimers.length) {
+                try {
+                  clearTimeout(resumeTimers.pop())
+                } catch {}
+              }
+            }
             // ⚠ listener 一旦起来，这一整段都必须保证「异常也要关掉它」（L-2）：
             //   漏关的 loopback Server 会把端口占住、把进程吊到 300s 超时
             //   （review 实测 [still running after 120000ms]），用户点一次「+」就多一个。
@@ -493,6 +538,9 @@ export const PhanthyCodeAuthPlugin = async (_ctx = {}, _options = {}) => {
               // 邀请模式：只**读** `ask()` 阶段换好的 referral_state，这里不抓分享页。
               // 关闭 / 没有码 / 换 state 失败 → 保持裸授权 URL（与 0.2.x 完全一致）。
               const { url, instructions } = inviteLoginOf(authorizeUrl, inputs)
+              // 【本地补丁】「继续授权」页始终指向**裸**授权 URL（不带邀请包装）：
+              // 它唯一的职责是把 code 送回 magpie，多一层包装只会再丢一次 next。
+              bridgeAuthorizeUrl = authorizeUrl
               // 每次加号都**尝试**开一份全新的临时 profile，避免日常浏览器里的旧 Phanthy
               // 会话让授权页直接跳过登录。这里只等进程起来，不等用户登录。
               //
@@ -508,16 +556,42 @@ export const PhanthyCodeAuthPlugin = async (_ctx = {}, _options = {}) => {
               if (isolated) {
                 // 用户没完成登录就关窗时，让 listener.wait 立刻失败，不必等超时。
                 launch.child?.once?.("exit", () => {
+                  stopResumeTimers()
                   try {
                     listener.close()
                   } catch {}
                 })
               }
 
+              /**
+               * 【本地补丁】第二个号的真正卡点：站点在已登录状态下丢掉 `/login?next=` 的
+               * next，页面停在 `/account`，回调永远不来。40 秒还没结果，就在**同一份临
+               * 时 profile** 里多开一页「继续授权」（那一页会自动试一次 authorize）。
+               *
+               * 只在隔离窗口真的开起来时排 —— 退回默认浏览器时没有干净 profile 可复用，
+               * 打开只会把用户日常账号的会话带进来。
+               */
+              let resumeScheduled = false
+              if (isolated && typeof launch?.userDataDir === "string" && launch.userDataDir !== "") {
+                const timer = setTimeout(() => {
+                  try {
+                    openInProfile({
+                      browser: launch.browser,
+                      userDataDir: launch.userDataDir,
+                      url: listener.bridgeUri ?? authorizeUrl,
+                    })
+                  } catch {}
+                }, RESUME_WINDOW_DELAY_MS)
+                resumeTimers.push(timer)
+                resumeScheduled = true
+              }
+
               return {
                 url,
                 // 隔离窗口没开成：在邀请模式自己的说明后面追加「已改用默认浏览器」。
-                instructions: isolated ? instructions : `${instructions}${FALLBACK_LOGIN_NOTE}`,
+                instructions: isolated
+                  ? `${instructions}${resumeScheduled ? RESUME_NOTE : ""}`
+                  : `${instructions}${FALLBACK_LOGIN_NOTE}`,
                 method: "auto",
                 opened: isolated,
 
@@ -580,6 +654,9 @@ export const PhanthyCodeAuthPlugin = async (_ctx = {}, _options = {}) => {
                   } catch (error) {
                     return { type: "failed", error: String(error?.message ?? error) }
                   } finally {
+                    // 【本地补丁】收尾先停补跳定时器：此刻 listener 要关了，
+                    // 再开授权页只会把 code 送进一个已经关掉的端口。
+                    stopResumeTimers()
                     try {
                       await launch?.close?.()
                     } catch {}
@@ -592,6 +669,7 @@ export const PhanthyCodeAuthPlugin = async (_ctx = {}, _options = {}) => {
             } catch (error) {
               // ⚠ L-2：buildAuthorizeUrl 抛异常时 listener 已经起来了 ——
               //   必须在这里关掉，否则端口泄漏到 300s 超时，进程也退不出去。
+              stopResumeTimers()
               try {
                 listener.close()
               } catch {}

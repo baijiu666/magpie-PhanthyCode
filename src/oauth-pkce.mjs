@@ -65,9 +65,14 @@ function assertPositiveNumber(value, name) {
  *   signal?: AbortSignal,
  *   successHtml?: string | ((ctx: object) => string),
  *   failureHtml?: string | ((ctx: object) => string),
+ *   bridge?: { path?: string, html?: (ctx: { done: boolean }) => string, csp?: string } | null,
  * }} options
+ *   `bridge`（**本地补丁**）：在同一个端口上再挂一页只读的辅助页面。它**不参与** state
+ *   校验、不会结束/延后等待，只是把「这次登录还在等」这个事实暴露给用户手动补一步
+ *   （见 `src/resume-window.mjs` 与 index 里的 `resumeTimers`）。
  * @returns {Promise<{
  *   redirectUri: string,
+ *   bridgeUri: string | null,
  *   port: number,
  *   wait: () => Promise<{ code: string, state: string, query: Record<string, string> }>,
  *   close: () => void,
@@ -80,6 +85,7 @@ export async function startLoopback({
   signal,
   successHtml,
   failureHtml,
+  bridge = null,
 } = {}) {
   if (typeof state !== "string" || state.trim() === "") {
     throw new TypeError("startLoopback: state 必须是非空字符串（先用 randomState() 生成）")
@@ -98,6 +104,15 @@ export async function startLoopback({
     if (typeof value === "function") return String(value(ctx))
     return String(value)
   }
+
+  // 本地补丁：「继续授权」页的路由（可选）。路径必须是 `/` 开头且不与回调路径重合，
+  // 任何一条不满足就整条关掉 —— 宁可没有辅助页，也不能把回调路由挤掉。
+  const bridgePath =
+    bridge && typeof bridge.path === "string" && bridge.path.startsWith("/") && bridge.path !== path
+      ? bridge.path
+      : null
+  const bridgePage = bridgePath && typeof bridge.html === "function" ? bridge.html : null
+  const bridgeCsp = typeof bridge?.csp === "string" && bridge.csp !== "" ? bridge.csp : undefined
 
   /** @type {import("node:http").Server | undefined} */
   let server
@@ -135,13 +150,13 @@ export async function startLoopback({
   const onAbort = () => settle(false, abortError(signal))
 
   server = createServer((req, res) => {
-    const reply = (status, text, type = "text/html; charset=utf-8") => {
+    const reply = (status, text, type = "text/html; charset=utf-8", csp = "default-src 'none'") => {
       if (res.writableEnded) return
       res.writeHead(status, {
         "content-type": type,
         "cache-control": "no-store",
         "referrer-policy": "no-referrer",
-        "content-security-policy": "default-src 'none'",
+        "content-security-policy": csp,
         connection: "close",
       })
       res.end(text)
@@ -164,6 +179,17 @@ export async function startLoopback({
       if (!allowedHosts.has(req.headers.host)) return reply(404, "Not found", "text/plain; charset=utf-8")
 
       const url = new URL(req.url ?? "/", "http://127.0.0.1")
+
+      // 本地补丁：「继续授权」页。只读 —— 不看 query、不校验 state、不 settle，
+      // 因此它既不能替用户完成登录，也不会把真正那份回调挤掉（同一端口，路径不同）。
+      if (bridgePath && bridgePage && url.pathname === bridgePath) {
+        try {
+          return reply(200, bridgePage({ done: Boolean(settled?.ok) }), "text/html; charset=utf-8", bridgeCsp)
+        } catch (error) {
+          return reply(500, `继续授权页渲染失败：${error instanceof Error ? error.message : String(error)}`, "text/plain; charset=utf-8")
+        }
+      }
+
       if (url.pathname !== path) return reply(404, "Not found", "text/plain; charset=utf-8")
 
       const query = Object.fromEntries(url.searchParams)
@@ -224,6 +250,7 @@ export async function startLoopback({
 
   return {
     redirectUri: `http://127.0.0.1:${port}${path}`,
+    bridgeUri: bridgePath ? `http://127.0.0.1:${port}${bridgePath}` : null,
     port,
     wait() {
       if (settled) {
