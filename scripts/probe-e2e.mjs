@@ -15,7 +15,7 @@ import { fingerprint } from "../src/credential.mjs"
 import { fetchProfile } from "../src/phanthy-api.mjs"
 
 const BASE = "https://code.phanthy.com"
-const UA = "Bun/1.3.14"
+const UA = "phanthy-code-cli/2.51.0"
 const EDITION = "phanthy_work"
 const PLATFORM = "windows"
 const VERSION = "2.51.0"

@@ -74,7 +74,7 @@ import {
   CODES,
   OFFICIAL_APP_VERSION,
   OFFICIAL_CLIENT_SOURCE,
-  OFFICIAL_UA,
+  OFFICIAL_INFERENCE_UA,
   defaultDeviceHeader,
   isLoginBroken,
 } from "./src/http.mjs"
@@ -870,7 +870,7 @@ export const PhanthyCodeAuthPlugin = async (_ctx = {}, _options = {}) => {
           baseURL: `${BASE}/v1`,
           apiKey: bearerOf(auth),
           headers: {
-            "user-agent": OFFICIAL_UA,
+            "user-agent": OFFICIAL_INFERENCE_UA,
             "anthropic-version": ANTHROPIC_VERSION,
           },
 
@@ -923,7 +923,7 @@ export const PhanthyCodeAuthPlugin = async (_ctx = {}, _options = {}) => {
               authorization: `Bearer ${bearer}`,
               "content-type": "application/json",
               "anthropic-version": ANTHROPIC_VERSION,
-              "user-agent": OFFICIAL_UA,
+              "user-agent": OFFICIAL_INFERENCE_UA,
               // 官方桌面端 2.51.0 的固定头（sidecar 静态反编译）：来源 / 客户端版本 /
               // 设备指纹。少了它们，服务端「用量」页的来源=桌面端但 OS 为空，
               // 风控会把账号当异常客户端（2026-11-12 桌面端更新后的实证）。

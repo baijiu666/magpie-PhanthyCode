@@ -5,7 +5,7 @@ import { homedir } from "node:os"
 const a = JSON.parse(readFileSync(homedir() + "/.config/magpie/plugin-auth.json", "utf8")).phanthycode ?? {}
 const H = {
   authorization: `Bearer ${a.access || a.key}`,
-  "user-agent": "Bun/1.3.14",
+  "user-agent": "phanthy-code-cli/2.51.0",
   "x-phanthy-client-source": "desktop",
   accept: "application/json",
 }

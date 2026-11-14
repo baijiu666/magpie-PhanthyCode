@@ -18,7 +18,7 @@ const store = JSON.parse(readFileSync(homedir() + "/.config/magpie/plugin-auth.j
 const auth = store.phanthycode ?? store.phanthy ?? {}
 const H = {
   authorization: `Bearer ${auth.access || auth.key}`,
-  "user-agent": "Bun/1.3.14",
+  "user-agent": "phanthy-code-cli/2.51.0",
   "x-phanthy-client-source": "desktop",
   accept: "application/json",
 }

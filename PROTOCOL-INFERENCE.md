@@ -70,6 +70,7 @@ Object.assign(headers, rw8(method, pathname, rawBody, headers))
 
 ```js
 {
+  "User-Agent": "claude-cli/2.1.92 (external, cli)",  // sidecar Anthropic client jR()
   "x-app": "cli",
   "x-phanthy-client-source": "desktop",       // Yg3(): 桌面端 = "desktop"，否则 "cli"
   "x-phanthy-client-version": "2.51.0",       // PHANTHY_CODE_CLIENT_VERSION = APP_VERSION
@@ -83,6 +84,9 @@ Object.assign(headers, rw8(method, pathname, rawBody, headers))
   })),
 }
 ```
+
+数据面 / 注册 / 换票的 UA 是另一条：`phanthy-code-cli/2.51.0`（sidecar `FtK`）。
+两条不要混用；`src/http.mjs` 的 `OFFICIAL_DATA_UA` / `OFFICIAL_INFERENCE_UA` 分别对应。
 
 服务端「用量」页的两列 **来源 / OS** 就由 `x-phanthy-client-source` 和
 `x-phanthy-cli-device` 里的 `platform` / `osRelease` 推导。插件 0.2.3 之前只发

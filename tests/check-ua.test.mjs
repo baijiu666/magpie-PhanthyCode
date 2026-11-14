@@ -62,11 +62,14 @@ test("运行时默认 UA（node / 非官方 Bun 版本）判违规", () => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-test("实测的官方 UA `Bun/1.3.14` 放行（官方客户端就是 Bun 二进制）", () => {
-  assert.equal(OFFICIAL_UA_ALLOWLIST.has("Bun/1.3.14"), true)
+test("实测的官方 UA 放行（数据面 / 推理面 / 旧注册值）", () => {
+  assert.equal(OFFICIAL_UA_ALLOWLIST.has("phanthy-code-cli/2.51.0"), true)
+  assert.equal(OFFICIAL_UA_ALLOWLIST.has("claude-cli/2.1.92 (external, cli)"), true)
+  assert.equal(OFFICIAL_UA_ALLOWLIST.has("Bun/1.3.14"), true, "2.48.0 注册路径的旧值保留")
   const dir = fixture({
-    "src/http.mjs": `export const OFFICIAL_UA = "Bun/1.3.14"\nconst h = { "user-agent": OFFICIAL_UA }\n`,
-    "src/api.mjs": `export const h = { "user-agent": "Bun/1.3.14" }\n`,
+    "src/http.mjs": `export const OFFICIAL_UA = "phanthy-code-cli/2.51.0"\nconst h = { "user-agent": OFFICIAL_UA }\n`,
+    "src/api.mjs": `export const h = { "user-agent": "phanthy-code-cli/2.51.0" }\n`,
+    "src/inference.mjs": `export const h = { "user-agent": "claude-cli/2.1.92 (external, cli)" }\n`,
   })
   assert.deepEqual(failsOf(dir), [])
   rmSync(dir, { recursive: true, force: true })

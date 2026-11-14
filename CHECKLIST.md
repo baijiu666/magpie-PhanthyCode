@@ -102,11 +102,15 @@
             插件里搜不到 `magpie/…` / `magpie-xxx/<ver>` / `"node"` / 未实测的 `Bun/…` /
             截断的 Mozilla（缺 `(KHTML, like Gecko) Chrome/… Safari/537.36`）；
             官方是网页的是完整 Chrome UA，有 App / CLI 客户端的是那个客户端的 UA；
-            ⚠ 本服务官方客户端是 Bun 编译的二进制，实测值 `Bun/1.3.14` 在
-            `scripts/check-ua.mjs` 的 `OFFICIAL_UA_ALLOWLIST` 里逐字放行，其它 Bun 版本仍然违规；
+            ⚠ 官方桌面端 2.51.0 有两条实测 UA：数据面/注册/换票
+            `phanthy-code-cli/2.51.0`（sidecar `FtK`），推理面
+            `claude-cli/2.1.92 (external, cli)`（sidecar Anthropic client `jR()`）；
+            两者在 `scripts/check-ua.mjs` 的 `OFFICIAL_UA_ALLOWLIST` 里逐字放行；
+            旧值 `Bun/1.3.14` 仅保留给 2.48.0 历史脚本，其它 Bun 版本仍然违规；
             loader 的 `fetch` 包装里 `"user-agent"` 在跳过名单内、由插件补官方值；
             UA 在运行期才拼出来的，人工确认过它拼出来的是官方 UA
-      出处：src/http.mjs 的 OFFICIAL_UA（Bun/1.3.14，2026-11-09 抓包实测）· scripts/check-ua.mjs
+      出处：src/http.mjs 的 OFFICIAL_DATA_UA / OFFICIAL_INFERENCE_UA
+            （2026-11-12 桌面端 2.51.0 静态反编译）· scripts/check-ua.mjs
 ```
 
 ---

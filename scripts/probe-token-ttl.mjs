@@ -36,7 +36,7 @@ const res = await fetch(`${BASE}${TOKEN_PATH}`, {
   headers: {
     "content-type": "application/x-www-form-urlencoded",
     accept: "application/json",
-    "user-agent": "Bun/1.3.14",
+    "user-agent": "phanthy-code-cli/2.51.0",
   },
   body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh, client_id: CLIENT_ID }),
 })

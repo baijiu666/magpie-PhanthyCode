@@ -46,10 +46,17 @@ const RUNTIME_DEFAULT = /^(node|undici|deno|bun\/[\d.]+|go-http-client[\w./]*)$/
 /**
  * 已实测的官方客户端 UA（放行名单，**逐字匹配**）。
  *
- * 2026-11-09 抓包：官方注册请求 200 时 `user-agent: Bun/1.3.14`。
+ * 证据（2026-11-12 桌面端 2.51.0，`claude-sidecar.exe` 静态反编译）：
+ *   · 数据面 / 注册 / 换票：`phanthy-code-cli/2.51.0`（sidecar `FtK`）
+ *   · 推理面：`claude-cli/2.1.92 (external, cli)`（sidecar Anthropic client `jR()`）
+ *   · 旧值 `Bun/1.3.14` 保留：2.48.0 时期注册请求 200 的实测值，历史脚本仍在用。
  * 加一条要带证据（抓包原文 / 二进制里的字面量），不要凭「看着像」放行。
  */
-export const OFFICIAL_UA_ALLOWLIST = new Set(["Bun/1.3.14"])
+export const OFFICIAL_UA_ALLOWLIST = new Set([
+  "Bun/1.3.14",
+  "phanthy-code-cli/2.51.0",
+  "claude-cli/2.1.92 (external, cli)",
+])
 
 /** 读 UA 值的四种写法。值为模板字面量时只取静态部分（`${…}` 当空）。 */
 const UA_PATTERNS = [

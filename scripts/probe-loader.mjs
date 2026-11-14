@@ -78,7 +78,7 @@ try {
     headers: {
       "content-type": "application/json",
       "anthropic-version": "2023-06-01",
-      "user-agent": "Bun/1.3.14",
+      "user-agent": "claude-cli/2.1.92 (external, cli)",
     },
     body,
   })

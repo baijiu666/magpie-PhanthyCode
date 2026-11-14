@@ -5,7 +5,7 @@ import { readImportedAccess } from "../src/local-import.mjs"
 import { fingerprint } from "../src/credential.mjs"
 
 const BASE = "https://code.phanthy.com"
-const UA = "Bun/1.3.14"
+const UA = "phanthy-code-cli/2.51.0"
 const which = process.argv[2] ?? "all"
 
 const { access } = readImportedAccess()

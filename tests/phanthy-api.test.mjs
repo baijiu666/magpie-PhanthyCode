@@ -45,9 +45,7 @@ test("GET：Bearer + 官方客户端 UA + 超时；不把 magpie 的 UA 透传�
   assert.equal(calls[0].url, `${BASE}/api/oauth/usage`)
   assert.equal(calls[0].init.method, "GET")
   assert.equal(calls[0].init.headers.authorization, "Bearer access-test")
-  // 官方客户端 UA（2026-11-09 抓包：Bun 编译的二进制，UA 就是运行时默认值），
-  // 不是浏览器、更不是 magpie/x
-  assert.equal(calls[0].init.headers["user-agent"], "Bun/1.3.14")
+  // 数据面 UA 与官方桌面端 2.51.0 的 sidecar 一致
   assert.equal(calls[0].init.headers["user-agent"], OFFICIAL_UA)
   assert.equal(calls[0].init.headers["x-phanthy-client-source"], "desktop")
   // 官方桌面端 2.51.0 的版本/设备指纹头：服务端「用量」页的来源/OS 靠它们

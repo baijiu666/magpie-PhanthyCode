@@ -18,7 +18,7 @@ process.env.USERPROFILE = home
 process.env.HOME = home
 
 const { PhanthyCodeAuthPlugin } = await import("../index.mjs")
-const { OFFICIAL_UA } = await import("../src/http.mjs")
+const { OFFICIAL_INFERENCE_UA } = await import("../src/http.mjs")
 const { _resetInflight } = await import("../src/production-auth.mjs")
 const { ensureInstallation, readInstallation, saveInstallation } = await import("../src/device-key.mjs")
 const { generateEd25519KeyPair, importPublicKey, inferenceCanonical, verifyCanonical } = await import("../src/proof.mjs")
@@ -94,7 +94,7 @@ test("宿主注入的 user-agent 不会透传给上游：上游只看到官方�
   assert.equal(calls.length, 1)
   assert.equal(calls[0].init.redirect, "manual", "带签名头的请求不得自动跟随跨站重定向")
   const sent = calls[0].init.headers
-  assert.equal(sent["user-agent"], OFFICIAL_UA, "官方 UA 必须覆盖宿主的 magpie/<ver>")
+  assert.equal(sent["user-agent"], OFFICIAL_INFERENCE_UA, "推理面 UA 必须覆盖宿主的 magpie/<ver>")
   assert.ok(!String(sent["user-agent"]).startsWith("magpie"))
   // 官方桌面端 2.51.0 的固定头：来源 / 客户端版本 / 设备指纹。
   // 少了它们，服务端「用量」页的来源=桌面端但 OS 为空，风控会把账号当异常客户端。

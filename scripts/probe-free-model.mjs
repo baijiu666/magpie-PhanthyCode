@@ -81,7 +81,7 @@ const loader = await plugin.auth.loader(async () => ({ type: "api", key: access 
 
 const H = {
   authorization: `Bearer ${access}`,
-  "user-agent": "Bun/1.3.14",
+  "user-agent": "phanthy-code-cli/2.51.0",
   "x-phanthy-client-source": "desktop",
   accept: "application/json",
 }

@@ -3,6 +3,15 @@
 > 每个版本一节，**一条一行**，说用户能感知的变化。
 > 格式与规矩见 [UPDATING.md](./UPDATING.md)。
 
+## 0.2.5 — 2026-11-15
+
+**全面对齐桌面端 2.51.0 的 User-Agent；README 顶部加封号风险声明。**
+
+- 数据面 / 注册 / 换票 UA：`phanthy-code-cli/2.51.0`（sidecar `FtK`）。
+- 推理面 UA：`claude-cli/2.1.92 (external, cli)`（sidecar Anthropic client `jR()`）。
+- 旧值 `Bun/1.3.14` 只保留给 2.48.0 历史脚本，不再用于运行时。
+- README 顶部声明：第三方客户端 / 反代会触发风控，账号可能被禁用或封禁，风控尚未解决；插件无法解除封禁。
+
 ## 0.2.4 — 2026-11-14
 
 **加第二个号不再卡死：登录页丢掉 `next` 时，同 profile 补一次授权即可完成（issue #6）。**

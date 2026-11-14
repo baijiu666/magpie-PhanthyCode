@@ -38,23 +38,30 @@ export const CODES = Object.freeze({
 export const CODE_VALUES = Object.freeze(Object.values(CODES))
 
 /**
- * 官方客户端的 User-Agent —— **不是** `<包名>/<版本号>`，也不是浏览器 UA。
+ * 官方桌面端 2.51.0 的两条 User-Agent。
  *
- * 2026-11-09 抓包实测（官方注册 200 的那条请求）：
- *   `user-agent: Bun/1.3.14`
- * 官方客户端是 Bun 编译的二进制，UA 就是运行时默认值 —— 反直觉，但这是真的。
- * 早期从 `claude-sidecar.exe` 静态反出来的 `phanthy-code-cli/${APP_VERSION}` 是另一条
- * （旧版 / 不同入口的）路径，实测已被覆盖：用它打上游会命中网关的
- * `403 {"error_code":"TM.00000001","error_msg":"网络繁忙，请稍后重试"}` ——
- * 报错说的是「网络繁忙」，看不出是 UA 的锅。而宿主给插件的请求带
- * `User-Agent: magpie/<version>`，插件不显式设就把它透传上去，同样命中（AGENTS 坑 38）。
+ * 数据面 / 注册 / 换票（sidecar `FtK`）：
+ *   `User-Agent: phanthy-code-cli/${APP_VERSION}`，APP_VERSION = 2.51.0。
  *
- * 判据：`node scripts/check-ua.mjs` 退出 0 **且** `tests/loader-ua.test.mjs` 断言
- * 注入的 `magpie/x` 不会出现在 `fetchImpl` 收到的 init 里（静态检查只看字面量）。
- * ⚠ 这条值是**具体版本**，不是 `bun/*` 通配：`check-ua.mjs` 的运行时默认名单仍然拦
- * 其它 Bun 版本，只有这份实测值在白名单里。
+ * 推理面（sidecar 的 Anthropic client `jR()`）：
+ *   `claude-cli/${Kr} (${USER_TYPE}, ${ENTRYPOINT})`，`Kr = "2.1.92"`，
+ *   `USER_TYPE = external`、`ENTRYPOINT = cli`。
+ *
+ * 旧值 `Bun/1.3.14` 是 2.48.0 时期**注册请求**的实测值（Bun 运行时默认 UA），
+ * 不是 2.51.0 的 sidecar 路径。2.51.0 起两条路径分别用上面两个 UA；混用会被
+ * 网关按「非当前官方客户端」处理（旧版 `phanthy-code-cli/2.1.0` 曾命中
+ * `403 TM.00000001`，所以这里必须带 2.51.0 版本号）。
+ *
+ * 判据：`node scripts/check-ua.mjs` 退出 0 **且** `tests/loader-ua.test.mjs`
+ * 断言注入的 `magpie/x` 不会出现在 `fetchImpl` 收到的 init 里。
  */
-export const OFFICIAL_UA = "Bun/1.3.14"
+export const OFFICIAL_DATA_UA = "phanthy-code-cli/2.51.0"
+
+/** 推理面 UA（sidecar Anthropic client，见上） */
+export const OFFICIAL_INFERENCE_UA = "claude-cli/2.1.92 (external, cli)"
+
+/** 兼容旧引用：数据面 UA */
+export const OFFICIAL_UA = OFFICIAL_DATA_UA
 
 /** 官方桌面端在同一批请求里带的来源标记（同一处二进制证据） */
 export const OFFICIAL_CLIENT_SOURCE = "desktop"

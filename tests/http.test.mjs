@@ -4,6 +4,7 @@ import assert from "node:assert/strict"
 import {
   CODES,
   OFFICIAL_APP_VERSION,
+  OFFICIAL_INFERENCE_UA,
   OFFICIAL_UA,
   baseHeaders,
   officialDeviceHeader,
@@ -33,16 +34,16 @@ test("CODES 提供稳定且不可变的错误码词表", () => {
   }, TypeError)
 })
 
-test("baseHeaders 用官方客户端 UA 作默认值，并带 2.51.0 的来源/版本/设备指纹头", () => {
+test("baseHeaders 用官方数据面 UA，并带 2.51.0 的来源/版本/设备指纹头", () => {
   const headers = baseHeaders()
-  // 默认值必须是**官方客户端**的 UA：`<包名>/<版本号>` 会被上游网关按
-  // 「第三方客户端」拦成 403 TM.00000001（文案是「网络繁忙」）。见 AGENTS 坑 38。
-  // 本服务的官方客户端是 Bun 编译的二进制，2026-11-09 抓包实测 UA 就是
-  // `Bun/1.3.14` —— 反直觉，但早期 `phanthy-code-cli/2.1.0` 已被实测否证。
+  // 数据面 / 注册 / 换票 UA 来自 sidecar `FtK`：`phanthy-code-cli/${APP_VERSION}`。
+  // 旧值 `Bun/1.3.14` 是 2.48.0 注册路径的实测值，不是 2.51.0 的 sidecar 路径。
   assert.equal(headers["user-agent"], OFFICIAL_UA)
-  assert.equal(OFFICIAL_UA, "Bun/1.3.14")
-  assert.match(OFFICIAL_UA, /^Bun\/\d+\.\d+\.\d+$/)
+  assert.equal(OFFICIAL_UA, "phanthy-code-cli/2.51.0")
+  assert.match(OFFICIAL_UA, /^phanthy-code-cli\/\d+\.\d+\.\d+$/)
   assert.ok(!OFFICIAL_UA.startsWith("magpie"))
+  // 推理面 UA 来自 sidecar Anthropic client `jR()`：`claude-cli/2.1.92 (external, cli)`
+  assert.equal(OFFICIAL_INFERENCE_UA, "claude-cli/2.1.92 (external, cli)")
   // 官方桌面端 2.51.0 的固定头：少任何一个，服务端「用量」页的来源/OS 就对不上。
   assert.equal(headers["x-app"], "cli")
   assert.equal(headers["x-phanthy-client-source"], "desktop")

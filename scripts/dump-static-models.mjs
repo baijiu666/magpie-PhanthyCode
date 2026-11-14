@@ -20,7 +20,7 @@ if (!access) {
 const res = await fetch("https://code.phanthy.com/api/phanthy_code/models", {
   headers: {
     authorization: `Bearer ${access}`,
-    "user-agent": "Bun/1.3.14",
+    "user-agent": "phanthy-code-cli/2.51.0",
     "x-phanthy-client-source": "desktop",
     accept: "application/json",
   },

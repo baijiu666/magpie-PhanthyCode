@@ -94,7 +94,7 @@ test("换票：POST 到 /oauth/token，content-type 是 form，响应归一成�
   assert.equal(calls[0].init.redirect, "manual")
   assert.match(String(calls[0].init.headers["content-type"]), /application\/x-www-form-urlencoded/)
   // 换票 / 续期也带官方客户端 2.51.0 的固定头；只发 content-type 会被风控当异常客户端
-  assert.equal(calls[0].init.headers["user-agent"], "Bun/1.3.14")
+  assert.equal(calls[0].init.headers["user-agent"], "phanthy-code-cli/2.51.0")
   assert.equal(calls[0].init.headers["x-app"], "cli")
   assert.equal(calls[0].init.headers["x-phanthy-client-version"], "2.51.0")
   assert.ok(calls[0].init.headers["x-phanthy-cli-device"])
