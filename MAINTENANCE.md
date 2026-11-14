@@ -12,7 +12,7 @@
 |---|---|
 | 仓库 | `baijiu666/magpie-PhanthyCode`（上游 `main`；本地修复工作树） |
 | npm 包名 | `magpie-phanthycode`（`scripts/publish-npm.mjs` 的 `PUBLISH_AS`） |
-| 当前版本 | `0.2.5` |
+| 当前版本 | `0.2.6` |
 | provider id | `phanthycode` |
 | 定位 | 把 `code.phanthy.com` 的模型接进 magpie / OpenCode：官方 OAuth + PKCE、自己的 ed25519 设备身份、模型目录、额度；**不依赖桌面端** |
 | 静态逆向基准 | `PhanthyWork-windows-x64.exe`（2026-11-04，53,338,570 B）—— 协议结论的出处见 `src/proof.mjs` / `src/registration.mjs` / `src/catalog.mjs` 的文件头 |
@@ -21,7 +21,7 @@
 
 ```text
 分支        main（仓库重建后恢复）
-版本        0.2.5（0.2.2 账号禁用 + 0.2.3 请求头 + 0.2.4 继续授权 + 0.2.5 UA 对齐/声明）
+版本        0.2.6（0.2.2 账号禁用 + 0.2.3 请求头 + 0.2.4 继续授权 + 0.2.5 UA/声明 + 0.2.6 refresh scope）
 本批范围    数据面/注册/换票 UA = phanthy-code-cli/2.51.0；推理 UA = claude-cli/2.1.92 (external, cli)；README 顶部封号风险声明；详见 CHANGELOG
 ```
 

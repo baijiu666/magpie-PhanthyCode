@@ -113,6 +113,8 @@ test("续期：grant_type=refresh_token，响应没有新 refresh 时返回空�
 
   assert.match(String(calls[0].init.body), /grant_type=refresh_token/)
   assert.match(String(calls[0].init.body), /refresh_token=refresh-test/)
+  // 官方 refresh 请求带存储的 scope；插件带请求时的同一组
+  assert.equal(new URLSearchParams(String(calls[0].init.body)).get("scope"), SCOPES.join(" "))
   assert.equal(calls[0].init.redirect, "manual", "续期同样不许自动跟随 3xx")
   assert.equal(token.access, "access-2")
   assert.equal(token.refresh, "", "缺 refresh_token 时不能编一个值")

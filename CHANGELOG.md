@@ -3,6 +3,12 @@
 > 每个版本一节，**一条一行**，说用户能感知的变化。
 > 格式与规矩见 [UPDATING.md](./UPDATING.md)。
 
+## 0.2.6 — 2026-11-15
+
+**续期请求补齐 `scope`，对齐桌面端 refresh。**
+
+- `refresh_token` 换票现在带与授权时相同的 `scope`；官方 sidecar 的 refresh 会带存储的 scopes。
+
 ## 0.2.5 — 2026-11-15
 
 **全面对齐桌面端 2.51.0 的 User-Agent；README 顶部加封号风险声明。**

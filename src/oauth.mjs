@@ -116,12 +116,13 @@ export function authorizationCodeForm({ code, state, codeVerifier, redirectUri }
   return form
 }
 
-/** 续期请求体 */
-export function refreshForm({ refreshToken } = {}) {
+/** 续期请求体（官方 refresh 会带存储的 scope，插件带请求时的同一组） */
+export function refreshForm({ refreshToken, scope = SCOPES } = {}) {
   const form = new URLSearchParams()
   form.set("grant_type", "refresh_token")
   form.set("client_id", CLIENT_ID)
   form.set("refresh_token", requiredString(refreshToken, "refreshForm: refreshToken"))
+  form.set("scope", Array.isArray(scope) ? scope.join(" ") : String(scope))
   return form
 }
 
