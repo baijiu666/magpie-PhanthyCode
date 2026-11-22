@@ -1,6 +1,6 @@
 {
   "name": "magpie-phanthycode",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "description": "非官方 magpie 插件：用 PhanthyCode 账号直连 code.phanthy.com 的模型目录、积分额度与设备密钥签名（第三方客户端有封号风险）",
   "repository": {
     "type": "git",

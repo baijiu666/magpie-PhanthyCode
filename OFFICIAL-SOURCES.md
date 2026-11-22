@@ -60,7 +60,7 @@
 
 | # | 官方锚点 | 官方讲什么 | 本仓库对应 | 增量 |
 |---|---|---|---|---|
-| 10 | [`#requests` 请求](https://usemagpie.ai/docs/zh/plugins#requests) | loader 返回什么、请求头顺序、`fetch` 拿到的 `init`、流式转发 | [HOOKS 七～八](./HOOKS.md)、[src/chat.mjs](./src/chat.mjs) | **补充**：不要在 `fetch` 里读流（常见坑 5）；流式要补 `include_usage` |
+| 10 | [`#requests` 请求](https://usemagpie.ai/docs/zh/plugins#requests) | loader 返回什么、请求头顺序、`fetch` 拿到的 `init`、流式转发 | [HOOKS 七～八](./HOOKS.md)、[PROTOCOL-INFERENCE.md](./PROTOCOL-INFERENCE.md) | **补充**：不要在 `fetch` 里读流（常见坑 5）；流式要补 `include_usage` |
 | 11 | [`#signin-state` 登录状态](https://usemagpie.ai/docs/zh/plugins#signin-state) | 401 默认打标记、`X-Magpie-Sign-In` 三个值、`signIn: "expired"` | [HOOKS 十](./HOOKS.md) | **补充**：模型级错误返回 **404** 不是 401 —— 401 会打死整个账号（常见坑 2） |
 
 ### 5. 用量与签到

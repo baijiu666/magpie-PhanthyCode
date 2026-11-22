@@ -211,7 +211,7 @@ node scripts/score.mjs        # 打分：身份门通过 + 自动分 ≥55，总
 ```
 
 ⚠ **`tests/semantics.test.mjs` 不是「照抄就能用」的通用测试** —— 它 `import` 的是
-`../src/models.mjs`、`../src/api.mjs`、`../src/chat.mjs`，锁的是模板那套计费/降级实现。
+`../src/models.mjs`、`../src/api.mjs`、`../src/quota.mjs`，锁的是模板那套计费/降级/额度实现。
 所以 **`src/` 要跟 `tests/` 一起带走**；你要换成自己的实现，就把测试里对应的断言一起改，
 否则它测的是模板，不是你的插件。
 

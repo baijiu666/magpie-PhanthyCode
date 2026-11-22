@@ -29,7 +29,7 @@
 //   只在内存或安装记录里各存一份，且不参与日志。
 
 import { createPublicKey } from "node:crypto"
-import { chmodSync, readdirSync } from "node:fs"
+import { chmodSync, readdirSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, join } from "node:path"
 
@@ -57,6 +57,22 @@ const KIND = "device"
 /** 安装记录的结构版本；读到时版本不符按「没有记录」处理 */
 export const RECORD_SCHEMA_VERSION = 1
 
+/**
+ * 进程内安装记录缓存：loader 每个请求都要读一次 1.7 KB 的私钥记录，
+ * 同步读盘 + JSON.parse 约 130–160 µs。缓存带 size+mtime 戳：测试/外部工具
+ * 直接改文件时也会失效。save/remove/clear 同步维护缓存。
+ */
+const recordCache = new Map()
+
+function installationStamp(file) {
+  try {
+    const st = statSync(file)
+    return `${st.size}:${st.mtimeMs}`
+  } catch {
+    return "missing"
+  }
+}
+
 function requiredString(value, name) {
   if (typeof value !== "string" || value.trim() === "") {
     throw new TypeError(`${name} 必须是非空字符串`)
@@ -78,10 +94,24 @@ export function installationFile(account) {
  */
 export function readInstallation(account) {
   if (!account) return null
-  const value = readJson(installationFile(account), null)
-  if (!value || typeof value !== "object") return null
-  if (value.schemaVersion !== RECORD_SCHEMA_VERSION) return null
-  if (!value.installationId || !value.publicKey || !value.privateKey) return null
+  const file = installationFile(account)
+  const stamp = installationStamp(file)
+  const hit = recordCache.get(account)
+  if (hit && hit.stamp === stamp) return hit.value
+  const value = readJson(file, null)
+  if (!value || typeof value !== "object") {
+    recordCache.set(account, { stamp, value: null })
+    return null
+  }
+  if (value.schemaVersion !== RECORD_SCHEMA_VERSION) {
+    recordCache.set(account, { stamp, value: null })
+    return null
+  }
+  if (!value.installationId || !value.publicKey || !value.privateKey) {
+    recordCache.set(account, { stamp, value: null })
+    return null
+  }
+  recordCache.set(account, { stamp, value })
   return value
 }
 
@@ -227,6 +257,7 @@ export function adoptInstallationByScope(account, scope) {
  */
 export function removeInstallation(account) {
   if (!account) return false
+  recordCache.delete(account)
   try {
     removeJson(installationFile(account))
     return true
@@ -259,12 +290,14 @@ export function saveInstallation(account, record) {
   } catch {
     // Windows / 网络盘上没有 POSIX 权限位，忽略
   }
+  recordCache.set(account, { stamp: installationStamp(file), value })
   return value
 }
 
 /** 删掉安装记录（换机、私钥泄露、用户主动重置时用） */
 export function clearInstallation(account) {
   if (!account) return false
+  recordCache.delete(account)
   return removeJson(installationFile(account))
 }
 

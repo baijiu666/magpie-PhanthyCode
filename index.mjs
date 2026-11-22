@@ -1284,15 +1284,17 @@ export const PhanthyCodeAuthPlugin = async (_ctx = {}, _options = {}) => {
       id: PROVIDER,
 
       async models(provider, { auth } = {}) {
-        const fallback = staticModels()
-        if (!auth || !bearerOf(auth)) return fallback
+        if (!auth || !bearerOf(auth)) return staticModels()
 
         // 缓存 key 必须是「谁的数据」：凭据指纹 + 账号作用域。同一账号换 token 也不能串，
         // 不同账号（不同 accountScope）更不能共用目录/额度缓存。
-        const scope = accountScopeOf(auth, readInstallation(String(uidOf(auth) ?? "")))
+        // auth 自己带 accountScope 时不要读安装记录（每请求省一次同步读盘）。
+        const uid = uidOf(auth)
+        const scope =
+          accountScopeOf(auth, null) || accountScopeOf(auth, uid ? readInstallation(String(uid)) : null)
         const scopeTag = scope ? fingerprint(scope) : "noscope"
         // 文件名只能是安全字符：作用域用指纹，账号部分再过滤一遍
-        const accountTag = String(uidOf(auth) ?? fingerprint(bearerOf(auth))).replace(/[^A-Za-z0-9._-]/g, "_")
+        const accountTag = String(uid ?? fingerprint(bearerOf(auth))).replace(/[^A-Za-z0-9._-]/g, "_")
         const cacheKey = `${scopeTag}-${accountTag}`
         try {
           return await catalogCache.read(cacheKey, async () => {
@@ -1306,8 +1308,7 @@ export const PhanthyCodeAuthPlugin = async (_ctx = {}, _options = {}) => {
           // 登录被拒 → 标记账号（这是唯一该抛 signIn 的分支）
           if (isAuthFailure(error)) throw asSignInExpired(SIGN_IN_EXPIRED_MESSAGE)
           // 上游抖动 / 形状不符 → 上次快照 → 静态表（顺序不能反，快照才代表这个账号）
-          const snapshot = catalogCache.lastSnapshot(cacheKey)
-          return snapshot ?? fallback
+          return catalogCache.lastSnapshot(cacheKey) ?? staticModels()
         }
       },
     },

@@ -14,7 +14,6 @@ import assert from "node:assert/strict"
 
 import { buildModels, priceOf, isUsable, defaultEntry } from "../src/models.mjs"
 import { ApiError, asModelError, read } from "../src/api.mjs"
-import { withUsage, singleShotToSSE, normalizeUsage } from "../src/chat.mjs"
 import { QuotaShapeError, toIso, usage, usageWindow } from "../src/quota.mjs"
 
 // 在测试里显式写出来：倍率系数是实测值，改了必须连测试一起改
@@ -109,39 +108,6 @@ test("api: read 把非 2xx 变成异常（而不是返回一个空对象）", as
 test("api: read 把非 JSON 也变成异常（带原文片段，否则查不出是什么）", async () => {
   const res = new Response("<html>502 Bad Gateway</html>", { status: 200 })
   await assert.rejects(() => read(res), /不是 JSON/)
-})
-
-// ── 流式三坑 ────────────────────────────────────────────────────────
-
-test("chat: withUsage 给流式请求补 include_usage", () => {
-  const b = withUsage({ stream: true, model: "m" })
-  assert.deepEqual(b.stream_options, { include_usage: true })
-})
-
-test("chat: withUsage 不碰非流式请求", () => {
-  const b = withUsage({ stream: false, model: "m" })
-  assert.equal(b.stream_options, undefined)
-})
-
-test("chat: singleShotToSSE 产出可解析的帧，并以 [DONE] 收尾", async () => {
-  const res = singleShotToSSE({ model: "m", text: "你好", usage: { prompt: 3, completion: 4, total: 7 } })
-  assert.match(res.headers.get("content-type"), /text\/event-stream/)
-  const text = await res.text()
-  const frames = text
-    .split("\n\n")
-    .map((s) => s.trim())
-    .filter(Boolean)
-  assert.ok(frames.length >= 4, `帧太少：${frames.length}`)
-  assert.equal(frames.at(-1), "data: [DONE]")
-  const last = JSON.parse(frames.at(-2).replace(/^data: /, ""))
-  assert.deepEqual(last.usage, { prompt: 3, completion: 4, total: 7 })
-})
-
-test("chat: normalizeUsage 兼容两套字段名，坏数据返回 null", () => {
-  assert.deepEqual(normalizeUsage({ prompt_tokens: 1, completion_tokens: 2 }), { prompt: 1, completion: 2, total: 3 })
-  assert.deepEqual(normalizeUsage({ input_tokens: 5, output_tokens: 6 }), { prompt: 5, completion: 6, total: 11 })
-  assert.equal(normalizeUsage(null), null)
-  assert.equal(normalizeUsage({ prompt_tokens: "x" }), null)
 })
 
 // ── 额度窗口：写错不报错、但卡片和智能路由会坏的写法 ──────────────────

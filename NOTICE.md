@@ -3,6 +3,10 @@
 本项目的部分**协议原语与工程模式**提炼自以下以 MIT 许可发布的项目。实现已改写为厂商无关的通用版本：
 没有复制厂商域名、签名算法、登录页选择器、模型目录或额度表。
 
+> 0.2.7 删除了 11 个未接入模块（`catalog-union` / `chat` / `local-browser` / `oauth-device` /
+> `openai-sse` / `request-rewrite` / `rotation-captcha` / `stream-reader` / `tempmail-client` /
+> `tool-schema` / `vision-clock`）。下列提到这些模块的条目保留为历史归属记录，代码已不在本仓库。
+
 ## magpie-community/plugins
 
 - 仓库：https://github.com/magpie-community/plugins
