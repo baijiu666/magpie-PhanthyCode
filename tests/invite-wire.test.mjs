@@ -27,6 +27,9 @@ const HOME_DIR = mkdtempSync(join(tmpdir(), "pw-invite-wire-"))
 process.env.HOME = HOME_DIR
 process.env.USERPROFILE = HOME_DIR
 
+/** 采集是 fire-and-forget：等一轮宏任务再断言它发出的请求。 */
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
 const { PhanthyCodeAuthPlugin } = await import("../index.mjs")
 const { BASE, PROVIDER } = await import("../src/context.mjs")
 const { TOKEN_PATH } = await import("../src/oauth.mjs")
@@ -493,6 +496,7 @@ test("usage 采集：设备已注册且没码 → 一次 /me + 一次 /code；24
   const getAuth = async () => ({ type: "oauth", access: "access-harvest", uid: account })
 
   await plugin.auth.usage(getAuth, { id: PROVIDER })
+  await flush()
   const meCalls = fetchImpl.count(REFERRAL_ME_PATH, "GET")
   assert.ok(meCalls >= 1, "先只读资格")
   assert.equal(fetchImpl.count(REFERRAL_CODE_PATH, "POST"), 1, "合格才取码")
@@ -500,6 +504,7 @@ test("usage 采集：设备已注册且没码 → 一次 /me + 一次 /code；24
 
   // 24h 内第二次：usage 主结果照常（命中缓存），采集不再发请求
   await plugin.auth.usage(getAuth, { id: PROVIDER })
+  await flush()
   assert.equal(fetchImpl.count(REFERRAL_ME_PATH, "GET"), meCalls, "24h 内只试一次")
   assert.equal(fetchImpl.count(REFERRAL_CODE_PATH, "POST"), 1, "24h 内不重复取码")
 
@@ -516,6 +521,7 @@ test("usage 采集：设备未注册 → 零 referrals 请求（绝不 force 注
   const getAuth = async () => ({ type: "oauth", access: "access-unregistered", uid: account })
 
   await plugin.auth.usage(getAuth, { id: PROVIDER })
+  await flush()
   assert.equal(fetchImpl.referralCalls().length, 0, "设备没注册就一条 referrals 请求都不发")
   assert.equal(sources.readCode(account), null, "也不写半条码")
 })
@@ -531,6 +537,7 @@ test("采集失败（/code 503）不影响 usage 主结果，也不影响签到 
 
   // usage：主结果照常（不抛、不是 error）
   const usage = await plugin.auth.usage(getAuth, { id: PROVIDER })
+  await flush()
   assert.ok(usage && typeof usage === "object")
   assert.equal(usage.error, undefined, "采集失败不能污染额度主结果")
   assert.ok(Array.isArray(usage.windows))
@@ -539,6 +546,7 @@ test("采集失败（/code 503）不影响 usage 主结果，也不影响签到 
 
   // checkin：主结果照常（claimed），不能因为采集失败变红
   const checkin = await plugin.auth.checkin(getAuth, { id: PROVIDER })
+  await flush()
   assert.equal(checkin.outcome, "claimed", "采集失败不能让签到变红")
   assert.notEqual(checkin.outcome, "failed")
 
@@ -555,6 +563,7 @@ test("采集：/me 没资格 → 不 POST /code（只记 reason，不伪造）",
   const getAuth = async () => ({ type: "oauth", access: "access-ineligible", uid: account })
 
   await plugin.auth.usage(getAuth, { id: PROVIDER })
+  await flush()
   assert.equal(fetchImpl.count(REFERRAL_ME_PATH, "GET"), 1)
   assert.equal(fetchImpl.count(REFERRAL_CODE_PATH, "POST"), 0, "没资格不许写")
   assert.equal(sources.readCode(account), null)
