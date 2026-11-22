@@ -62,14 +62,34 @@ function dayOf(iso) {
 /**
  * 组装 `usage()` 的返回值。
  *
- * @param {{auth: object, fetchImpl?: Function}} options
+ * 套餐 / 钱包变化远慢于 `/usage` 的 60 秒窗口：传入 `walletCache` / `summaryCache`
+ * 时分别按 2 分钟 / 10 分钟 SWR 缓存，避免每张卡片刷新都打三个接口。
+ * 不传缓存（单测 / 旧调用）时行为与原来一致。
+ *
+ * @param {{auth: object, fetchImpl?: Function, key?: string, walletCache?: object, summaryCache?: object}} options
  * @returns {Promise<object>} 可直接交给 magpie 的 usage 对象（或 `{error, windows: []}`）
  */
-export async function buildUsageReport({ auth, fetchImpl } = {}) {
+export async function buildUsageReport({
+  auth,
+  fetchImpl,
+  key = "",
+  walletCache = null,
+  summaryCache = null,
+} = {}) {
+  const cacheKey = String(key ?? "")
+  const walletTask =
+    walletCache && cacheKey
+      ? walletCache.readSWR(cacheKey, () => fetchWallet(auth, { fetchImpl }), { timeoutMs: 10_000 })
+      : fetchWallet(auth, { fetchImpl })
+  const summaryTask =
+    summaryCache && cacheKey
+      ? summaryCache.readSWR(cacheKey, () => fetchUsageSummary(auth, { fetchImpl }), { timeoutMs: 10_000 })
+      : fetchUsageSummary(auth, { fetchImpl })
+
   const [usageResult, walletResult, summaryResult] = await Promise.allSettled([
     fetchCloudUsage(auth, { fetchImpl }),
-    fetchWallet(auth, { fetchImpl }),
-    fetchUsageSummary(auth, { fetchImpl }),
+    walletTask,
+    summaryTask,
   ])
 
   // 三个数据面全挂才算失败（任一成功都要把能显示的那部分给用户）
