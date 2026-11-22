@@ -80,13 +80,27 @@ export const MODELS = [
   ["Phanthy-ultra", "Phanthy Ultra"],
 ]
 
+let cachedStaticModels = null
+
 /**
  * 静态模型表（未登录 / 拉取失败时兜底，必须有内容）。
  *
  * `lookup` 是上下文查询器（默认查 magpie 的模型库），注入只为测试 ——
  * 查不到就不写 `limit`，不编数字。
+ *
+ * 默认查询器的结果是进程内稳定的（模型库 10 分钟才可能变），缓存整张表；
+ * 每条模型列表/卡片刷新都重建它要 8–10 ms，而多数请求根本不走兜底。
+ * 注入 lookup 的测试路径不缓存，避免测试之间串数据。
  */
 export function staticModels({ contextOf: lookup = contextOf } = {}) {
+  if (lookup === contextOf) {
+    cachedStaticModels ??= buildStaticModels(lookup)
+    return cachedStaticModels
+  }
+  return buildStaticModels(lookup)
+}
+
+function buildStaticModels(lookup) {
   const out = {}
   for (const [id, name, efforts] of MODELS) {
     const context = typeof lookup === "function" ? lookup(id) : undefined

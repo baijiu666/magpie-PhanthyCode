@@ -10,7 +10,7 @@
 // 与来源实现的差别：本模块**没有 1M 兜底** —— 查不到就返回调用方给的 fallback；
 // 没给 fallback 就返回 undefined。把「不知道」如实说出来，比编一个数字安全。
 
-import { readFileSync } from "node:fs"
+import { readFileSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 
@@ -32,13 +32,20 @@ function buildIndex(node, state) {
     // 完全相同的 id 出现在多个厂商下：取最大（那才是它真能收的）
     const prev = state.exact.get(key) ?? 0
     if (context > prev) state.exact.set(key, context)
-    state.entries.push({ key, context })
 
     const tail = key.split("/").pop()
     if (tail) {
       const tailKey = `~${tail}`
       const prevTail = state.tails.get(tailKey) ?? 0
       if (context > prevTail) state.tails.set(tailKey, context)
+    }
+    // 带厂商前缀的 id（`Pro/deepseek-ai/x`）按每个 `/` 之后的整段建索引：
+    // 查询 `deepseek-ai/x` 直接命中，不用再 O(N) 扫全表。
+    const parts = key.split("/")
+    for (let i = 1; i < parts.length; i += 1) {
+      const suffix = parts.slice(i).join("/")
+      const prevSuffix = state.suffixes.get(suffix) ?? 0
+      if (context > prevSuffix) state.suffixes.set(suffix, context)
     }
   }
 
@@ -67,15 +74,34 @@ export function createModelContext({
     throw new TypeError(`createModelContext: cacheMs 必须是非负有限数字，收到 ${cacheMs}`)
   }
 
-  /** @type {{ exact: Map<string, number>, tails: Map<string, number>, entries: { key: string, context: number }[] } | null} */
+  /** @type {{ exact: Map<string, number>, tails: Map<string, number>, suffixes: Map<string, number> } | null} */
   let index = null
   let loadedAt = 0
+  let stamp = null
+  // 注入的 readFile 与真实文件无关：只有默认读取器才用 statSync 跳过未变化的 6.8 MB 重解析。
+  const canStat = readFile === readFileSync
 
   function load() {
     const at = now()
     if (index && at - loadedAt < cacheMs) return index
 
-    const state = { exact: new Map(), tails: new Map(), entries: [] }
+    let nextStamp = "unknown"
+    if (canStat) {
+      try {
+        const st = statSync(libraryPath)
+        nextStamp = `${st.size}:${st.mtimeMs}`
+      } catch {
+        nextStamp = "missing"
+      }
+      // 文件没变就不重新读 / parse / 遍历；只把 TTL 往后推。
+      if (index && nextStamp === stamp) {
+        loadedAt = at
+        return index
+      }
+      stamp = nextStamp
+    }
+
+    const state = { exact: new Map(), tails: new Map(), suffixes: new Map() }
     let raw = null
     try {
       raw = readFile(libraryPath, "utf8")
@@ -90,7 +116,7 @@ export function createModelContext({
         // 坏 JSON 与不存在等价：清空索引，不抛
         state.exact.clear()
         state.tails.clear()
-        state.entries.length = 0
+        state.suffixes.clear()
       }
     }
 
@@ -126,14 +152,10 @@ export function createModelContext({
       const tailHit = idx.tails.get(`~${tail}`)
       if (tailHit !== undefined) return tailHit
 
-      // 兜底：库里的 id 可能带任意厂商前缀（`Pro/deepseek-ai/x` 之类）
-      let best = 0
-      for (const entry of idx.entries) {
-        if (entry.key.endsWith(`/${id}`) || entry.key.endsWith(`/${tail}`)) {
-          if (entry.context > best) best = entry.context
-        }
-      }
-      return best > 0 ? best : fallbackValue
+      // 带厂商前缀的查询：建索引时已把每个 `/` 之后的整段放进 suffixes。
+      const suffixHit = idx.suffixes.get(id)
+      if (suffixHit !== undefined) return suffixHit
+      return fallbackValue
     },
 
     /** 丢掉缓存，下一次调用重新读文件 */
