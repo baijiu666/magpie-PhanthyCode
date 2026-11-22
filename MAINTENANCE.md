@@ -12,7 +12,7 @@
 |---|---|
 | 仓库 | `baijiu666/magpie-PhanthyCode`（上游 `main`；本地修复工作树） |
 | npm 包名 | `magpie-phanthycode`（`scripts/publish-npm.mjs` 的 `PUBLISH_AS`） |
-| 当前版本 | `0.2.7` |
+| 当前版本 | `0.2.8` |
 | provider id | `phanthycode` |
 | 定位 | 把 `code.phanthy.com` 的模型接进 magpie / OpenCode：官方 OAuth + PKCE、自己的 ed25519 设备身份、模型目录、额度；**不依赖桌面端** |
 | 静态逆向基准 | `PhanthyWork-windows-x64.exe`（2026-11-04，53,338,570 B）—— 协议结论的出处见 `src/proof.mjs` / `src/registration.mjs` / `src/catalog.mjs` 的文件头 |
@@ -21,14 +21,14 @@
 
 ```text
 分支        main（仓库重建后恢复）
-版本        0.2.7（0.2.6 + 删除 11 个未接入模块 + 模型/上下文/签名热路径优化）
+版本        0.2.8（0.2.7 + 钱包/套餐分缓存 + 采集非阻塞 + 403 前缀窥探）
 本批范围    数据面/注册/换票 UA = phanthy-code-cli/2.51.0；推理 UA = claude-cli/2.1.92 (external, cli)；README 顶部封号风险声明；详见 CHANGELOG
 ```
 
 | 资产 | 数量 |
 |---|---|
 | `src/` 模块 | 34 个（全部在装配链上） |
-| `tests/` 文件 | 51 个（646 条用例全过） |
+| `tests/` 文件 | 52 个（648 条用例全过） |
 | `HOOKS.md` | 14 章字段级钩子契约（一～十四，含四之一、四之二、九之二/九之三、十一之二/之三） |
 | AGENTS.md 坑表 | 42 条（坑表编号 14 出现两次，是原稿如此） |
 | `index.mjs` | 只做九项钩子装配 + 邀请模式接线 + 请求期 / 账号辅助函数 |

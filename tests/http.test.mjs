@@ -12,6 +12,7 @@ import {
   errorResponse,
   upstreamError,
   readBody,
+  readPrefix,
   errorText,
   abortSignal,
   retryAfter,
@@ -233,4 +234,13 @@ test("isLoginBroken 对其它状态、HTML 和空 body 保持 false", async () =
   assert.equal(isLoginBroken(500, { message: "session expired" }), false)
   assert.equal(isLoginBroken(403, await readBody(new Response("<html>access denied</html>"))), false)
   assert.equal(isLoginBroken(403, await readBody(new Response(null))), false)
+})
+
+test("readPrefix 只读前 N 字节，原响应仍可读", async () => {
+  const full = "x".repeat(200_000)
+  const res = new Response(full)
+  const prefix = await readPrefix(res.clone(), 1024)
+  assert.equal(prefix.length, 1024, "只取前 1024 字节")
+  assert.equal(await res.text(), full, "原响应没有被消费")
+  assert.equal(await readPrefix(new Response(null), 1024), "", "空 body 返回空串")
 })

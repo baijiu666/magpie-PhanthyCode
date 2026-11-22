@@ -241,6 +241,50 @@ export function errorText(body) {
 }
 
 /**
+ * 只读响应体前 `limit` 字节，读够就 cancel。
+ *
+ * 用于 403 的 `request_not_authorized` 窥探：错误体可能很大，旧实现
+ * `clone().arrayBuffer()` 会整包读进内存再截断。传 `res.clone()` 进来，
+ * 原响应不被消费。
+ *
+ * @param {Response} res
+ * @param {number} [limit]
+ * @returns {Promise<string>}
+ */
+export async function readPrefix(res, limit = 65_536) {
+  const max = Number(limit)
+  if (!res?.body || !Number.isFinite(max) || max <= 0) return ""
+  let reader
+  try {
+    reader = res.body.getReader()
+  } catch {
+    return ""
+  }
+  const chunks = []
+  let total = 0
+  try {
+    while (total < max) {
+      const { done, value } = await reader.read()
+      if (done) break
+      const buf = Buffer.from(value)
+      const take = Math.min(buf.length, max - total)
+      if (take > 0) chunks.push(buf.subarray(0, take))
+      total += take
+      if (take < buf.length) break
+    }
+  } catch {
+    // 读失败按已读到的前缀继续；调用方只做正则匹配
+  } finally {
+    // 不 await cancel：clone() 是 tee，取消一个分支可能等另一分支被消费；
+    // 调用方通常只关心前缀，原响应还要继续读。
+    try {
+      void reader.cancel().catch(() => {})
+    } catch {}
+  }
+  return Buffer.concat(chunks).toString("utf8")
+}
+
+/**
  * 选择请求取消信号：调用方 signal 优先，否则在 timeoutMs 为正数时创建超时信号。
  *
  * @param {AbortSignal} [signal] 调用方提供的信号

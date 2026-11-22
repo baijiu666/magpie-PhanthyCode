@@ -77,6 +77,7 @@ import {
   OFFICIAL_INFERENCE_UA,
   defaultDeviceHeader,
   isLoginBroken,
+  readPrefix,
 } from "./src/http.mjs"
 import { createInviteSourceStore, parseInviteShareCode } from "./src/invite-source.mjs"
 import {
@@ -311,6 +312,9 @@ export const PhanthyCodeAuthPlugin = async (_ctx = {}, _options = {}) => {
 
   // 额度卡片会被频繁刷新：成功 60 秒、失败 5 秒，同 key 并发合并。
   const usageCache = createUsageCache({ ttlMs: 60_000, failTtlMs: 5_000 })
+  // 钱包与套餐变化慢：分别 2 / 10 分钟，避免每 60 秒打三个数据面接口。
+  const walletCache = createUsageCache({ ttlMs: 2 * 60_000, failTtlMs: 5_000 })
+  const summaryCache = createUsageCache({ ttlMs: 10 * 60_000, failTtlMs: 5_000 })
 
   // 签到按账号 single-flight；不回放成功结果（每天只有一次机会，回放没有意义）。
   const checkinLock = createRefreshLock({ replayMs: 0 })
@@ -1045,11 +1049,7 @@ export const PhanthyCodeAuthPlugin = async (_ctx = {}, _options = {}) => {
             const MAX_INFERENCE_RETRIES = 2
             for (let attempt = 0; attempt < MAX_INFERENCE_RETRIES; attempt += 1) {
               if (res.status !== 403 || callerSignal?.aborted) break
-              const peek = await res
-                .clone()
-                .arrayBuffer()
-                .then((buf) => Buffer.from(buf.subarray(0, 65_536)).toString("utf8"))
-                .catch(() => "")
+              const peek = await readPrefix(res.clone(), 65_536)
               if (!/request_not_authorized/.test(peek)) break
 
               const renewed = await ensureInstallationReady({
@@ -1108,7 +1108,14 @@ export const PhanthyCodeAuthPlugin = async (_ctx = {}, _options = {}) => {
         try {
           u = await usageCache.readSWR(
             String(usageKey),
-            () => buildUsageReport({ auth, fetchImpl }),
+            () =>
+              buildUsageReport({
+                auth,
+                fetchImpl,
+                key: String(usageKey),
+                walletCache,
+                summaryCache,
+              }),
             { timeoutMs: 10_000 },
           )
         } catch (error) {
@@ -1121,7 +1128,8 @@ export const PhanthyCodeAuthPlugin = async (_ctx = {}, _options = {}) => {
         }
 
         // 有界采集（该账号自己的邀请码）。失败静默：绝不污染上面的额度主结果。
-        await harvestInviteCode(auth)
+        // 不阻塞卡片：采集最坏有 2 秒网络预算，卡片刷新不该等它。
+        void harvestInviteCode(auth).catch(() => {})
         return u
       },
 
@@ -1274,7 +1282,8 @@ export const PhanthyCodeAuthPlugin = async (_ctx = {}, _options = {}) => {
         })
 
         // 有界采集：失败静默（绝不改签到 outcome、绝不让卡片变红）。
-        await harvestInviteCode(auth)
+        // 签到已经完成，不让 2 秒采集预算拖住返回。
+        void harvestInviteCode(auth).catch(() => {})
         return outcome
       },
     },
