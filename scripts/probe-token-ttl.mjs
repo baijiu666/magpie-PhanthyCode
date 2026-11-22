@@ -102,6 +102,5 @@ if (json) {
 console.log("")
 console.log("======== 代码里的回退常量（只在服务端不给 expires_in 时用）=========")
 console.log("  src/oauth.mjs   DEFAULT_EXPIRES_IN = 1800  （30 分钟）")
-console.log("  src/oauth-device.mjs:228  回退 28_800     （8 小时，只在构造 URL 的旧路径）")
 console.log("  src/context.mjs REFRESH_LEAD_MS = 5 分钟   （提前续期窗口，不是寿命）")
 console.log("  src/production-auth.mjs INFERENCE_TOKEN_REFRESH_LEAD_MS = 30 秒（推理令牌提前换票）")

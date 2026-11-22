@@ -3,6 +3,19 @@
 > 每个版本一节，**一条一行**，说用户能感知的变化。
 > 格式与规矩见 [UPDATING.md](./UPDATING.md)。
 
+## 0.2.7 — 2026-11-22
+
+**删除 11 个未接入模块，并优化模型列表 / 上下文 / 签名热路径。**
+
+- 删除 `catalog-union` / `chat` / `local-browser` / `oauth-device` / `openai-sse` /
+  `request-rewrite` / `rotation-captcha` / `stream-reader` / `tempmail-client` /
+  `tool-schema` / `vision-clock` 及其测试、`scripts/refresh-login.mjs`；
+  `src/` 现在 34 个模块，全部在装配链上。
+- `provider.models` 不再无条件构建静态兜底表；`staticModels` 默认查询器缓存整张表。
+- `model-context` 用后缀索引替代 O(N) 扫描；`models.json` 的 size/mtime 未变时跳过重解析。
+- 安装记录按 size+mtime 缓存；私钥 `KeyObject` 缓存；`sha256B64Url` 不再复制大 body。
+- 测试 646/646（删除的测试文件属于被删模块）。
+
 ## 0.2.6 — 2026-11-15
 
 **续期请求补齐 `scope`，对齐桌面端 refresh。**

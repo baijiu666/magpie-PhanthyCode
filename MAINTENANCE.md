@@ -12,7 +12,7 @@
 |---|---|
 | 仓库 | `baijiu666/magpie-PhanthyCode`（上游 `main`；本地修复工作树） |
 | npm 包名 | `magpie-phanthycode`（`scripts/publish-npm.mjs` 的 `PUBLISH_AS`） |
-| 当前版本 | `0.2.6` |
+| 当前版本 | `0.2.7` |
 | provider id | `phanthycode` |
 | 定位 | 把 `code.phanthy.com` 的模型接进 magpie / OpenCode：官方 OAuth + PKCE、自己的 ed25519 设备身份、模型目录、额度；**不依赖桌面端** |
 | 静态逆向基准 | `PhanthyWork-windows-x64.exe`（2026-11-04，53,338,570 B）—— 协议结论的出处见 `src/proof.mjs` / `src/registration.mjs` / `src/catalog.mjs` 的文件头 |
@@ -21,16 +21,16 @@
 
 ```text
 分支        main（仓库重建后恢复）
-版本        0.2.6（0.2.2 账号禁用 + 0.2.3 请求头 + 0.2.4 继续授权 + 0.2.5 UA/声明 + 0.2.6 refresh scope）
+版本        0.2.7（0.2.6 + 删除 11 个未接入模块 + 模型/上下文/签名热路径优化）
 本批范围    数据面/注册/换票 UA = phanthy-code-cli/2.51.0；推理 UA = claude-cli/2.1.92 (external, cli)；README 顶部封号风险声明；详见 CHANGELOG
 ```
 
 | 资产 | 数量 |
 |---|---|
-| `src/` 模块 | 45 个（装配链可达 34 个，其余见第八节决策） |
-| `tests/` 文件 | 62 个（762 条用例全过） |
+| `src/` 模块 | 34 个（全部在装配链上） |
+| `tests/` 文件 | 51 个（646 条用例全过） |
 | `HOOKS.md` | 14 章字段级钩子契约（一～十四，含四之一、四之二、九之二/九之三、十一之二/之三） |
-| AGENTS.md 坑表 | 43 条（坑表编号 14 出现两次，是原稿如此） |
+| AGENTS.md 坑表 | 42 条（坑表编号 14 出现两次，是原稿如此） |
 | `index.mjs` | 只做九项钩子装配 + 邀请模式接线 + 请求期 / 账号辅助函数 |
 
 ## 三、已接的装配（九项）
@@ -101,7 +101,7 @@
 
 ## 八、装配链与死代码决策（审计 F11 / F12）
 
-判据：从 `index.mjs` 做传递 import 可达。**当前 30 / 41 可达**（0.2.0：`invite` 接线；0.1.1 起新增 `origin` 与 `isolated-login`，后者复用 `browser-login` 的浏览器发现）。
+判据：从 `index.mjs` 做传递 import 可达。**当前 34 / 34 可达**（0.2.7 删除 11 个未接入模块后）。
 
 **已处理**
 
@@ -112,17 +112,14 @@
 | `src/models.mjs` 的 `isUsable` | **接上**（`catalogEntries` 调用） | 坑 20：不过滤就会把 embedding / 生图行列进 chat 列表 |
 | `src/invite.mjs` | **接上**（`index.mjs` 的 oauth 方法） | 0.2.0 的邀请模式：`buildInviteLoginUrl` 包装授权 URL，`fetchReferralState` 只在 `ask()` 里抓一次公开分享页；仍**不**碰 `referrals` 写接口 |
 
-**保留（有测试、可复用，但当前装配链不需要）** —— 11 个：
+**已删除（0.2.7，11 个未接入模块）**：
 `catalog-union` `chat` `local-browser` `oauth-device` `openai-sse`
 `request-rewrite` `rotation-captcha` `stream-reader` `tempmail-client` `tool-schema` `vision-clock`。
 
-理由：它们是 `RECYCLING.md` 里那套通用工具（多站点 / 验证码 / 临时邮箱 / 非流折叠 /
-工具 schema 适配），每个都有对应测试文件；本插件的协议面（Anthropic 透传 + OAuth + 设备签名）
-用不到其中任何一条。删掉等于把可复用代码连同测试一起丢，接上等于凭空扩大攻击面和维护面 ——
-两者都不如「保留 + 在这里登记」。**新增钩子时如果要接其中任何一个，先补行为测试再接线。**
-
-**已知风险**：这些模块随 `files` 白名单里的 `src` 一起发布（约 100 KB 未执行代码）。
-如果某个插件版本要瘦身，逐个删 + 同步删测试，别只从 `files` 里挖。
+理由：0 条从 `index.mjs` 可达的 import；对应测试与 `scripts/refresh-login.mjs` 一并删除。
+它们原本是 `RECYCLING.md` 里的通用工具（多站点 / 验证码 / 临时邮箱 / 非流折叠 / 工具 schema 适配），
+本插件的协议面（Anthropic 透传 + OAuth + 设备签名）用不到；继续保留只会随 `src` 发布约 100 KB 未执行代码。
+**新增钩子时如果要接其中任何一个，先把模块和测试一起恢复并补行为测试，不要从历史里直接抄。**
 
 **`index.mjs` 体量**：九钩子装配 + 两个请求期辅助（`callUpstream` 超时分类、
 `withSignInHint` 401 kept 头）。**行数这里不抄** —— 改一行注释就漂（t8 V-01/V-02 就是这么来的）：

@@ -69,13 +69,11 @@ export const CANONICAL_SEPARATOR = LF
  * `47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU`（GET 请求没有 body 时用它）。
  */
 export function sha256B64Url(value) {
-  const bytes =
-    typeof value === "string"
-      ? Buffer.from(value, "utf8")
-      : value instanceof Uint8Array
-        ? Buffer.from(value)
-        : Buffer.from("")
-  return createHash("sha256").update(bytes).digest("base64url")
+  const hash = createHash("sha256")
+  if (typeof value === "string") hash.update(value, "utf8")
+  else if (value instanceof Uint8Array) hash.update(value)
+  else hash.update("")
+  return hash.digest("base64url")
 }
 
 function requiredString(value, name) {
@@ -176,10 +174,16 @@ export function exportPrivateKey(privateKey) {
   return privateKey.export({ format: "der", type: "pkcs8" }).toString("base64url")
 }
 
+const privateKeyCache = new Map()
+
 /** 从 base64url 的 PKCS#8 DER 还原私钥 */
 export function importPrivateKey(encoded) {
   requiredString(encoded, "importPrivateKey: encoded")
-  return createPrivateKey({ key: Buffer.from(encoded, "base64url"), format: "der", type: "pkcs8" })
+  const hit = privateKeyCache.get(encoded)
+  if (hit) return hit
+  const key = createPrivateKey({ key: Buffer.from(encoded, "base64url"), format: "der", type: "pkcs8" })
+  privateKeyCache.set(encoded, key)
+  return key
 }
 
 /** 从 base64url 的 SPKI DER 还原公钥 */

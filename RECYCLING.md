@@ -3,6 +3,10 @@
 > 快照：2026-11-03。启用清单以 `~/.config/magpie/plugins.json` 为唯一真源，
 > 版本读自实际加载目录的 `package.json`；不把残留 `node_modules`、备份目录或未启用仓库算作在用插件。
 > 本文件只记录回收边界与依据，不包含账号、Cookie、token 或本机私有路径。
+>
+> **2026-11-22 更新**：本文提到的 `catalog-union` / `chat` / `local-browser` / `oauth-device` /
+> `openai-sse` / `request-rewrite` / `rotation-captcha` / `stream-reader` / `tempmail-client` /
+> `tool-schema` / `vision-clock` 已在 0.2.7 删除；下列记录仅作历史，不再对应当前 `src/`。
 
 ## 1. 当前真实启用：17 项
 
