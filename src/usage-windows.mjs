@@ -1,4 +1,4 @@
-import { fetchUsage as fetchCloudUsage, fetchUsageSummary, fetchWallet } from "./phanthy-api.mjs"
+import { fetchUsageSummary, fetchWallet } from "./phanthy-api.mjs"
 import { toIso, usage as buildUsage, usageWindow } from "./quota.mjs"
 
 export const PLAN_TZ_OFFSET = "+08:00"
@@ -43,19 +43,11 @@ export async function buildUsageReport({
       ? summaryCache.readSWR(cacheKey, () => fetchUsageSummary(auth, { fetchImpl }), { timeoutMs: 10_000 })
       : fetchUsageSummary(auth, { fetchImpl })
 
-  const [usageResult, walletResult, summaryResult] = await Promise.allSettled([
-    fetchCloudUsage(auth, { fetchImpl }),
-    walletTask,
-    summaryTask,
-  ])
+  const [walletResult, summaryResult] = await Promise.allSettled([walletTask, summaryTask])
 
-  const allFailed =
-    usageResult.status === "rejected" &&
-    walletResult.status === "rejected" &&
-    summaryResult.status === "rejected"
-  if (allFailed) throw usageResult.reason
+  const allFailed = walletResult.status === "rejected" && summaryResult.status === "rejected"
+  if (allFailed) throw walletResult.reason
 
-  const usageBody = usageResult.status === "fulfilled" ? usageResult.value : null
   const walletBody = walletResult.status === "fulfilled" ? walletResult.value : null
   const summaryBody = summaryResult.status === "fulfilled" ? summaryResult.value : null
 
@@ -97,37 +89,11 @@ export async function buildUsageReport({
     )
   }
 
-  const extraEnabled = usageBody?.extra_usage?.is_enabled === true
-  const monthlyLimit = finiteOf(usageBody?.extra_usage?.monthly_limit)
-  if (extraEnabled && monthlyLimit !== undefined && monthlyLimit > 0) {
-    windows.push(
-      usageWindow({ name: "套餐外额度", textOnly: true, display: `上限 ${formatPoints(monthlyLimit)} 积分` }),
-    )
-  }
-
   const planName = String(summaryBody?.plan?.name ?? "").trim()
   const planExpires = summaryBody?.plan?.expires_at
 
-  if (planName) {
-    windows.push(
-      usageWindow({
-        name: "套餐",
-        textOnly: true,
-        display: `${planName}${planExpires ? ` · 至 ${dayOf(planExpires)}` : ""}`,
-      }),
-    )
-  }
-
   if (windows.length === 0) {
     return { error: "额度接口没有返回可用的余额数据", windows: [] }
-  }
-
-  const routable = windows.filter((w) => w.aside !== true && (w.used !== undefined || w.balance !== undefined))
-  if (routable.length === 0) {
-    return {
-      error: "额度接口只给了套餐信息，没有积分余额（该账号在智能路由里没有额度读数）",
-      windows,
-    }
   }
 
   return buildUsage({
