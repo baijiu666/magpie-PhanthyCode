@@ -1,4 +1,3 @@
-// tests/activity.test.mjs —— 签到/奖励：执行级 mock（不联网、不读真实凭据）
 import test from "node:test"
 import assert from "node:assert/strict"
 
@@ -21,7 +20,7 @@ const ID = "inst_test_0001"
 const AUTH = { access: "test-access-token", metadata: { openid: "o_test", guid: "g_test" } }
 const SIGN = (canonical) => `sig(${canonical.length})`
 const INSTALL = { installationId: ID, sign: SIGN }
-const NOW = Date.parse("2026-11-08T02:00:00Z") // UTC+8 = 10:00，日键 2026-11-08
+const NOW = Date.parse("2026-11-08T02:00:00Z")
 
 function recorder(responses) {
   const calls = []
@@ -36,7 +35,6 @@ function recorder(responses) {
 
 test("dayKeyOf：按 UTC+8 换日，不跟随本机时区", () => {
   assert.equal(dayKeyOf(NOW), "2026-11-08")
-  // UTC 16:00 = 次日 00:00（+8）
   assert.equal(dayKeyOf(Date.parse("2026-11-08T16:00:00Z")), "2026-11-09")
   assert.equal(dayKeyOf(NOW, 0), "2026-11-08")
   assert.equal(ACTIVITY_TZ_OFFSET_MINUTES, 480)
@@ -66,14 +64,12 @@ test("readRewards：只读已出现过的字段，账单缺失时为 null", () =
 
 test("readRewards：daily.server_date 是官方领取幂等键的日期来源（@109912）", () => {
   assert.equal(readRewards({ daily: { server_date: "2026-11-09" } }).serverDate, "2026-11-09")
-  // 形状不对就不采信，交给调用方退回本地日键
   assert.equal(readRewards({ daily: { server_date: "2026/11/09" } }).serverDate, "")
   assert.equal(readRewards({}).serverDate, "")
 })
 
 test("claim 幂等键优先用服务端 server_date（跨日窗口不会多 POST 一次）", async () => {
   const { request, calls } = recorder([
-    // 本机算出的是 2026-11-08，但服务端说今天是 2026-11-09（跨日窗口 / 时区差异）
     { status: 200, body: { wallet: { availablePoints: 100 }, daily: { server_date: "2026-11-09" } } },
     { status: 200, body: {} },
     { status: 200, body: { wallet: { availablePoints: 100 } } },
@@ -106,9 +102,9 @@ test("未注册设备：status/claim 都不发请求", async () => {
 
 test("claim：POST 空对象 + daily:<id>:<day> 幂等键 + 签名头参数", async () => {
   const { request, calls } = recorder([
-    { status: 200, body: { wallet: { availablePoints: 100 } } }, // before
-    { status: 200, body: {} }, // claim
-    { status: 200, body: { wallet: { availablePoints: 130 } } }, // after
+    { status: 200, body: { wallet: { availablePoints: 100 } } },
+    { status: 200, body: {} },
+    { status: 200, body: { wallet: { availablePoints: 130 } } },
   ])
   const daily = createDailyActivity({ request, now: () => NOW })
   const result = await daily.claim(AUTH, INSTALL)
@@ -184,13 +180,6 @@ test("账单差集：有 bills 时只算新增积分", async () => {
   assert.equal(result.credit, 25)
 })
 
-// ── 签到「已签」的语义：credit / streak 必须给出去 ──────────────────────
-//
-// 为什么不给就是错的（2026-11-09 真机）：`outcome: "done"` 但 credit=0 时，
-// magpie 只能渲染成黄灯「回复已签到，但它的签到日可能…」；同一个账号在别的
-// 插件里是绿灯「今日已签到 +100 · 连续 41 天」。
-
-/** 造一条 daily_login 奖励 */
 const reward = (grantedAt, { status = "granted", points = 300, reasonCode = "daily_login" } = {}) => ({
   reasonCode,
   status,
@@ -199,8 +188,6 @@ const reward = (grantedAt, { status = "granted", points = 300, reasonCode = "dai
 })
 
 test("dailyLoginReward：今天那条 daily_login 奖励（带 points）", () => {
-  // NOW = 2026-11-08T02:00:00Z ⇒ UTC+8 是 2026-11-08 10:00，日键 2026-11-08
-  // 12:34Z ⇒ +08 20:34 ⇒ 今天；16:30Z ⇒ +08 次日 00:30 ⇒ 不是今天
   const bills = [reward("2026-11-08T16:30:33.375Z"), reward("2026-11-08T12:34:28.681Z")]
   const today = dailyLoginReward({ bills }, { now: () => NOW })
   assert.equal(today?.points, 300, "12:34Z 那条属于今天")
@@ -231,7 +218,6 @@ test("dailyLoginGranted 就是 dailyLoginReward 的布尔化（同一份判据�
 
 test("dailyLoginStreak：连续天数从今天往回数", () => {
   const DAY = 86_400_000
-  // 今天 + 前两天（+08 的 00:30 换日）
   const bills = [0, 1, 2].map((i) => reward(new Date(NOW - i * DAY).toISOString()))
   assert.equal(dailyLoginStreak({ bills }, { now: () => NOW }), 3)
 })

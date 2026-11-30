@@ -1,17 +1,16 @@
-// scripts/check-spend.mjs —— 权威口径：/api/oauth/usage 的 current_plan.used_credits
 import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
 
-const a = JSON.parse(readFileSync(homedir() + "/.config/magpie/plugin-auth.json", "utf8")).phanthycode ?? {}
-const H = {
-  authorization: `Bearer ${a.access || a.key}`,
+const authRecord = JSON.parse(readFileSync(homedir() + "/.config/magpie/plugin-auth.json", "utf8")).phanthycode ?? {}
+const HEADERS = {
+  authorization: `Bearer ${authRecord.access || authRecord.key}`,
   "user-agent": "phanthy-code-cli/2.51.0",
   "x-phanthy-client-source": "desktop",
   accept: "application/json",
 }
 
 for (const path of ["/api/oauth/usage", "/api/work/rewards?limit=5"]) {
-  const res = await fetch(`https://code.phanthy.com${path}`, { headers: H })
+  const res = await fetch(`https://code.phanthy.com${path}`, { headers: HEADERS })
   const json = await res.json()
   console.log(`======== ${path} → HTTP ${res.status} ========`)
   if (path.includes("usage")) {
@@ -21,10 +20,10 @@ for (const path of ["/api/oauth/usage", "/api/work/rewards?limit=5"]) {
       }
     }
   } else {
-    const w = json.wallet ?? {}
-    console.log(`  wallet: available=${w.availablePoints} reserved=${w.reservedPoints} balance=${w.balancePoints} total=${w.totalPoints}`)
-    console.log(`  sub=${w.sourceSummaries?.subscription?.remainingPoints}/${w.sourceSummaries?.subscription?.totalPoints} used=${w.sourceSummaries?.subscription?.usedPoints}`)
-    console.log(`  camp=${w.sourceSummaries?.campaign?.remainingPoints}/${w.sourceSummaries?.campaign?.totalPoints} used=${w.sourceSummaries?.campaign?.usedPoints}`)
+    const walletPayload = json.wallet ?? {}
+    console.log(`  wallet: available=${walletPayload.availablePoints} reserved=${walletPayload.reservedPoints} balance=${walletPayload.balancePoints} total=${walletPayload.totalPoints}`)
+    console.log(`  sub=${walletPayload.sourceSummaries?.subscription?.remainingPoints}/${walletPayload.sourceSummaries?.subscription?.totalPoints} used=${walletPayload.sourceSummaries?.subscription?.usedPoints}`)
+    console.log(`  camp=${walletPayload.sourceSummaries?.campaign?.remainingPoints}/${walletPayload.sourceSummaries?.campaign?.totalPoints} used=${walletPayload.sourceSummaries?.campaign?.usedPoints}`)
   }
   console.log("")
 }

@@ -1,4 +1,3 @@
-// 受控浏览器发现：候选排序、注册表兜底、默认缓存的边界。真启动浏览器不在单测里跑。
 import test from "node:test"
 import assert from "node:assert/strict"
 import { join } from "node:path"
@@ -40,18 +39,9 @@ test("findBrowser 只返回真实存在的候选；找不到返回 null", () => 
   assert.equal(findBrowser({ platform: "win32", env, lookup: () => "", exists: () => false }), null)
 })
 
-// ── M-2：注册表查询的进程噪声与同步阻塞 ────────────────────────────────
-//
-// 现场：默认登录每点一次「+」spawn 56 个 reg 子进程、往 stderr 刷 56 行中文
-// 「错误: 系统找不到指定的注册表项或值。」，并同步阻塞约 1 秒。
-
 test("registryAppPath：reg 的 stderr 丢弃、不弹窗、带上限时；命中路径原样返回", () => {
   const calls = []
-  // ⚠ 必须写**字面量** Windows 路径，不能用 `join`：注册表返回的是反斜杠，
-  //   而 Linux CI 上 `join` 产出的是正斜杠（`C:\fake/bin/msedge.exe`），
-  //   两边永远不相等 ⇒ `exists()` 不命中 ⇒ 函数回空串，测试在 ubuntu 上必红。
   const exePath = "C:\\fake\\bin\\msedge.exe"
-  // reg query 的真实输出形状（含中文错误以外的正常行）
   const exec = (command, args, options) => {
     calls.push({ command, args, options })
     return "\r\nHKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\msedge.exe\r\n    (Default)    REG_SZ    C:\\fake\\bin\\msedge.exe\r\n\r\n"
@@ -62,16 +52,12 @@ test("registryAppPath：reg 的 stderr 丢弃、不弹窗、带上限时；命�
   assert.ok(calls.length >= 1, "应当真的去查注册表")
   for (const call of calls) {
     assert.equal(call.command, "reg")
-    // ① 查不到的键会往父进程 stderr 打中文错误 —— 必须丢掉
     assert.deepEqual(call.options.stdio, ["ignore", "pipe", "ignore"], "stderr 必须丢掉（否则 56 行噪声）")
-    // ② 同步子进程不能弹控制台窗口
     assert.equal(call.options.windowsHide, true, "同步子进程必须 windowsHide")
-    // ③ 没有整体上限时最坏会挂住 authorize()
     assert.equal(call.options.timeout, 5000)
     assert.equal(call.options.encoding, "utf8")
   }
 
-  // 非 Windows 一律空串，且不起子进程
   const offPlatform = []
   assert.equal(registryAppPath("chrome.exe", { platform: "darwin", exec: (...args) => offPlatform.push(args) }), "")
   assert.deepEqual(offPlatform, [])
@@ -113,7 +99,6 @@ test("默认 findBrowser() 记忆化：命中才缓存；没命中不写缓存�
   resetBrowserCache()
   assert.equal(_internal.hasDefaultBrowserCache(), false, "reset 后应为空")
 
-  // 机器上有没有浏览器取决于跑测环境（CI 的 ubuntu 上没有），两条分支都要成立。
   const first = findBrowser()
   if (first) {
     assert.equal(_internal.hasDefaultBrowserCache(), true, "命中后应写入缓存")

@@ -1,14 +1,3 @@
-// tests/isolated-login.test.mjs —— 默认 OAuth 的「隔离浏览器」启动器
-//
-// 全程假 spawn / 假 fs / 假 browser：不启动真浏览器、不读写任何真实 profile、不碰网络。
-// 每个用例钉住 src/isolated-login.mjs 顶部的一条边界：
-//   · 每次登录一份全新 user-data-dir（日常会话/Cookie 不会带进来）
-//   · 绝不指向、绝不删除日常浏览器 profile
-//   · 不开调试端口，也不复用现成的取 Cookie 通路
-//   · close 只杀本次启动的 child；重复 close 幂等
-//   · 启动失败 / 超时 / 取消都当场清理，不留子进程与定时器
-//   · 并发登录各自隔离
-
 import test from "node:test"
 import assert from "node:assert/strict"
 import { EventEmitter } from "node:events"
@@ -22,7 +11,6 @@ const { launchIsolatedLogin, buildIsolatedArgs, isDailyProfilePath, _internal } 
 
 const URL_AUTH = "https://example.test/oauth/authorize?client_id=x&state=y"
 const BROWSER = { name: "Chrome", path: "C:\\fake\\bin\\chrome.exe" }
-// ⚠ 这里刻意不用 C:\Users\… 形状：check.mjs 会把「硬编码本机用户路径」记成警告。
 const TMP_ROOT = join("C:\\fakehome", "tmp")
 const ENV = {
   USERPROFILE: "C:\\fakehome\\tester",
@@ -30,8 +18,6 @@ const ENV = {
   APPDATA: "C:\\fakehome\\tester\\AppData\\Roaming",
 }
 const CHROME_USER_DATA = "C:\\fakehome\\tester\\AppData\\Local\\Google\\Chrome\\User Data"
-
-// ── 假件 ──────────────────────────────────────────────────────────────
 
 function makeChild({ mode = "spawn", pid = 4242, exitOnKill = true } = {}) {
   const ee = new EventEmitter()
@@ -74,7 +60,6 @@ function makeChild({ mode = "spawn", pid = 4242, exitOnKill = true } = {}) {
       ee.emit("error", error)
     })
   }
-  // mode === "hung"：既不 spawn 也不 error，专门用来验证启动超时
   return child
 }
 
@@ -107,7 +92,6 @@ function fakeFs({ firstDir = null, profileExists = true, removeFails = 0 } = {})
       throw new Error("EBUSY: resource busy or locked")
     }
   }
-  // 「这次新建的 profile 真的被浏览器用上了吗」的判据是目录里的 `Local State`。
   const exists = () => profileExists
   return { mkdtemp, removeDir, exists, mkdtempCalls, removeCalls }
 }
@@ -125,8 +109,6 @@ function launchWith({ fs = fakeFs(), sp = fakeSpawn(), ...options } = {}) {
     ...options,
   })
 }
-
-// ── 参数面 ────────────────────────────────────────────────────────────
 
 test("启动参数：四个必需开关 + 独立 user-data-dir，不开调试端口、不指定 profile-directory", () => {
   const args = buildIsolatedArgs({ userDataDir: join(TMP_ROOT, "x"), url: URL_AUTH })
@@ -150,8 +132,6 @@ test("启动参数：四个必需开关 + 独立 user-data-dir，不开调试端
   )
   assert.ok(args.every((a) => !a.startsWith("--profile-directory")), "不指定日常 profile 名字")
 })
-
-// ── 每次一份全新 profile ───────────────────────────────────────────────
 
 test("两次登录各开一个新的 user-data-dir，且都落在临时根目录下", async () => {
   const fs = fakeFs()
@@ -180,12 +160,10 @@ test("两次登录各开一个新的 user-data-dir，且都落在临时根目录
 })
 
 test("user-data-dir 不落在日常浏览器 profile 里；若被指向那里，拒绝启动且绝不删除", async () => {
-  // ① 正常路径：明显不是日常 profile
   const ok = await launchWith()
   assert.equal(isDailyProfilePath(ok.userDataDir, ENV), false)
   await ok.close()
 
-  // ② 注入「日常 profile 目录」当临时目录 → 必须拒绝，且不许 spawn、不许 rm
   const fs = fakeFs({ firstDir: CHROME_USER_DATA })
   const sp = fakeSpawn()
   const denied = await launchWith({ fs, sp })
@@ -212,8 +190,6 @@ test("isDailyProfilePath 认得各家日常 profile，认不出临时目录", ()
     assert.equal(isDailyProfilePath(dir, ENV), false, `不应误报：${dir}`)
   }
 })
-
-// ── close 的边界 ──────────────────────────────────────────────────────
 
 test("close 只杀本次启动的 child，不碰另一个并发登录的浏览器", async () => {
   const fs = fakeFs()
@@ -282,8 +258,6 @@ test("关窗时进程赖着不走：有界等待后补 SIGKILL，并清掉目录
   assert.equal(fs.removeCalls.length, 1)
   assert.equal(_internal.activeTimers(), baseline, "有界等待用的是会清掉的定时器")
 })
-
-// ── 失败 / 超时 / 取消 ────────────────────────────────────────────────
 
 test("启动后校验：profile 没被用上（单实例浏览器转交参数）→ 按启动失败收掉，不谎报隔离", async () => {
   const fs = fakeFs({ profileExists: false })
@@ -414,8 +388,6 @@ test("未显式给 browser 时用注入的 findBrowser 发现路径（复用 bro
   await h.close()
 })
 
-// ── 并发隔离 ──────────────────────────────────────────────────────────
-
 test("并发登录各自隔离：三个目录互不相同，关一个不影响另外两个", async () => {
   const fs = fakeFs()
   const sp = fakeSpawn()
@@ -437,11 +409,8 @@ test("并发登录各自隔离：三个目录互不相同，关一个不影响�
   assert.deepEqual([...fs.removeCalls].sort(), [...dirs].sort())
 })
 
-// ── 静态边界 ──────────────────────────────────────────────────────────
-
 test("源码边界：不启用调试端口 / 不取 Cookie / 不复制 profile；导出只有函数 + _internal", () => {
   const source = readFileSync(fileURLToPath(new URL("../src/isolated-login.mjs", import.meta.url)), "utf8")
-  // 注释里会写「为什么不做这些」，所以边界只查代码本身。
   const code = source
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/^\s*\/\/.*$/gm, "")
@@ -460,13 +429,6 @@ test("源码边界：不启用调试端口 / 不取 Cookie / 不复制 profile�
   }
 })
 
-// ── L-2：authorize 的异常路径必须关掉 loopback ────────────────────────
-//
-// 现场：注入 `isolatedLogin: async () => { throw … }` 后，index.mjs 的
-// authorize 只关 `ok:false` 分支，抛异常那条把 loopback Server 留到 300s
-// 超时 —— 端口泄漏、进程退不出去（review 实测 [still running after 120000ms]）。
-
-/** 当前进程里还活着的 loopback HTTP Server（只看 127.0.0.1） */
 function loopbackServers() {
   const handles = typeof process._getActiveHandles === "function" ? process._getActiveHandles() : []
   return handles.filter((handle) => {
@@ -485,7 +447,6 @@ test("authorize：openIsolatedLogin 抛异常 → 退回默认浏览器（opened
   process.env.HOME = home
   process.env.USERPROFILE = home
   try {
-    // 动态 import：index.mjs 的模块级缓存根目录由 HOME 决定，必须改完 env 再加载。
     const { PhanthyCodeAuthPlugin } = await import(`../index.mjs?l2=${Date.now()}`)
     const plugin = await PhanthyCodeAuthPlugin(
       {},
@@ -503,17 +464,14 @@ test("authorize：openIsolatedLogin 抛异常 → 退回默认浏览器（opened
 
     const result = await method.authorize()
 
-    // 启动环节抛异常 ≠ 不能登录：必须退回 0.1.x 的行为，把授权地址交回宿主。
     assert.equal(result.type, undefined, "异常不该被吞成「登录失败」")
     assert.match(result.url, /\/oauth\/authorize\?/, "必须交回可打开的授权地址")
     assert.equal(result.opened, false, "没开成隔离窗口 ⇒ 让宿主自己打开")
     assert.equal(typeof result.callback, "function")
 
-    // 收尾：喂一个坏 code 走完 callback，finally 必须关掉 loopback。
     const failed = await result.callback("bad-code")
     assert.equal(failed.type, "failed")
 
-    // close 之后端口释放是异步的：给一个 tick 再断言。
     await new Promise((resolve) => setTimeout(resolve, 50))
     assert.equal(
       loopbackServers().length,

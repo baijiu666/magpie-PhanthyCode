@@ -1,10 +1,3 @@
-// scripts/probe-token-ttl.mjs —— 令牌寿命到底是谁定的：服务端 expires_in，还是我们写死？
-//
-// 只读：调一次 `/oauth/token` 刷新，把**原始响应键**打出来（token 值一律脱敏），
-// 并解出 JWT 的 `iat` / `exp` 做对照。
-//
-// ⚠ 这会轮换 refresh_token，所以刷完必须写回凭据文件 —— 直接复用 refresh-login 的实现。
-
 import { readFileSync } from "node:fs"
 
 import { CLIENT_ID, TOKEN_PATH } from "../src/oauth.mjs"
@@ -75,7 +68,6 @@ if (json) {
     } catch {}
   }
 
-  // ⚠ 这次调用轮换了 refresh_token —— 必须写回，否则桌面端下次启动会 invalid_grant
   if (typeof json.refresh_token === "string" && json.refresh_token) {
     const { writeFileSync, renameSync, chmodSync } = await import("node:fs")
     const file = credentialsFile()
@@ -89,9 +81,9 @@ if (json) {
         expiresAt: Date.now() + (Number(json.expires_in) > 0 ? Number(json.expires_in) : 1800) * 1000,
       },
     }
-    const tmp = `${file}.${process.pid}.tmp`
-    writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 })
-    renameSync(tmp, file)
+    const temporaryPath = `${file}.${process.pid}.tmp`
+    writeFileSync(temporaryPath, JSON.stringify(next, null, 2), { mode: 0o600 })
+    renameSync(temporaryPath, file)
     try {
       chmodSync(file, 0o600)
     } catch {}

@@ -1,11 +1,3 @@
-// tests/registration.test.mjs —— 注册请求构造 + 契约（离线，全部虚构值）
-//
-// 2026-11-09 真机实测后，三项「静态不可判定」全部定案，这里把它们锁成断言：
-//   ① device_public_key 必须与 public_key 不同（三把独立密钥）；
-//   ② body.device_signature 用 **device 私钥**签；
-//   ③ 请求头 x-desktop-signature 用 **identity 私钥**签。
-// 另外锁住字段顺序、两条 canonical、幂等键格式，以及 body.version 是**官方客户端版本号**。
-
 import test from "node:test"
 import assert from "node:assert/strict"
 
@@ -53,9 +45,7 @@ function fakeRecord() {
   }
 }
 
-/** 生产契约（见 src/production-auth.mjs 的 IDENTITY_POLICY） */
 const IDENTITY_POLICY = { bindingSigner: "device", headerSigner: "identity", deviceKeyDistinct: true }
-/** 历史契约：device 与 identity 同钥。只为兼容旧探针，生产不再使用 */
 const LEGACY_POLICY = { bindingSigner: "identity", headerSigner: "identity", deviceKeyDistinct: false }
 
 test("契约缺失 → DeviceContractPending，并列出三项待确认", () => {
@@ -112,7 +102,6 @@ test("请求体字段顺序与官方客户端注入顺序一致", () => {
 test("body.version 是**官方客户端**版本号 2.51.0（不是插件版本）", () => {
   assert.equal(OFFICIAL_APP_VERSION, "2.51.0")
   assert.equal(registrationBody({ publicKey: "P", devicePublicKey: "D", deviceSignature: "S", inferencePublicKey: "I" }).version, "2.51.0")
-  // 插件自己的版本在 package.json，两者互不代表；这里只防「有人把它改回 0.1.0」
   assert.notEqual(OFFICIAL_APP_VERSION, "0.1.0")
 })
 
@@ -138,7 +127,6 @@ test("构造注册请求：三把独立密钥、device 与 v1 各签一次、两
     nonce: NONCE,
   })
 
-  // device canonical：7 段，第 4 段是 identity 的 public_key，第 5 段是 inference 会话公钥
   const deviceParts = request.canonical.device.split("\n")
   assert.equal(deviceParts.length, 7)
   assert.equal(deviceParts[0], "desktop-device-v1")
@@ -147,13 +135,11 @@ test("构造注册请求：三把独立密钥、device 与 v1 各签一次、两
   assert.equal(deviceParts[3], record.publicKey)
   assert.equal(deviceParts[4], record.inferencePublicKey)
 
-  // v1 canonical 覆盖的是**最终 body 字符串**
   assert.equal(request.canonical.header.split("\n")[1], "POST")
   assert.equal(request.canonical.header.split("\n")[2], REGISTER_PATH)
   assert.equal(request.canonical.header.split("\n")[5], sha256B64Url(request.bodyString))
   assert.equal(request.canonical.header.split("\n")[6], `register:${record.installationId}`)
 
-  // 三把密钥互不相同：device_public_key 是独立那把，不是 public_key 的复用
   assert.equal(request.body.device_public_key, record.devicePublicKey)
   assert.notEqual(request.body.device_public_key, record.publicKey)
   assert.notEqual(request.body.inference_public_key, record.publicKey)
@@ -161,10 +147,8 @@ test("构造注册请求：三把独立密钥、device 与 v1 各签一次、两
   assert.equal(request.body.inference_public_key, record.inferencePublicKey)
   assert.equal(request.body.device_signature, request.signature.device)
 
-  // 签名者分工：device canonical 用 device，v1 头用 identity
   assert.deepEqual(request.signers, { device: "device", header: "identity" })
 
-  // 头：Bearer + 安装 id + 时间戳 + nonce + 签名 + 幂等键
   const headers = request.headers
   assert.equal(headers.authorization, "Bearer access-test")
   assert.equal(headers["x-desktop-installation-id"], record.installationId)
@@ -191,11 +175,9 @@ test("两条签名各用各的私钥：device 签名能用 device 公钥验过�
   assert.equal(verifyCanonical(deviceKey, request.canonical.device, request.signature.device), true)
   assert.equal(verifyCanonical(identityKey, request.canonical.header, request.signature.header), true)
 
-  // 交叉验签必须失败 —— 否则「用哪把钥匙」这件事就没被锁住
   assert.equal(verifyCanonical(identityKey, request.canonical.device, request.signature.device), false)
   assert.equal(verifyCanonical(deviceKey, request.canonical.header, request.signature.header), false)
 
-  // v1 串里的 body 摘要必须等于最终 body 的摘要（顺序错了这里会红）
   const expected = v1Canonical({
     method: "POST",
     upstreamPath: REGISTER_PATH,

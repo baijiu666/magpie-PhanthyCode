@@ -1,21 +1,11 @@
-// scripts/probe-live.mjs —— 真机探针：用本机未过期的云端 access token
-// 依次调用 usage / models / checkin（只读状态），逐个打印**脱敏后**的结果。
-//
-// 用法：node scripts/probe-live.mjs [usage|models|checkin|all]
-//
-// 边界：
-//   · 只读本机 `.phanthy-code/.credentials.json` 的 access token（不碰 refresh / 私钥）
-//   · 签到默认就会领取（0.1.0 起没有环境变量闸门）
-//   · 任何输出都不含 token 值；只打印长度与 sha8
-
 import { readImportedAccess, summarizeDetection, detectLocalLogin } from "../src/local-import.mjs"
 import { fingerprint } from "../src/credential.mjs"
 
 const which = process.argv[2] ?? "all"
 
 function mask(value) {
-  const s = String(value ?? "")
-  return s ? `len=${s.length} sha8=${fingerprint(s).slice(0, 8)}` : "(empty)"
+  const text = String(value ?? "")
+  return text ? `len=${text.length} sha8=${fingerprint(text).slice(0, 8)}` : "(empty)"
 }
 
 const detection = detectLocalLogin()
@@ -29,7 +19,6 @@ try {
   auth = {
     access: imported.access,
     expires: imported.expires,
-    // plugin 的 uidOf 需要凭据指纹；accountScope 未知（profile 未调）
     accountScope: undefined,
   }
   console.log(`  导入: ${mask(imported.access)} 剩余 ${imported.remainingSeconds}s`)
@@ -63,8 +52,8 @@ if (which === "all" || which === "models") {
     const ids = Object.keys(models)
     console.log(`  条数: ${ids.length}`)
     for (const id of ids.slice(0, 40)) {
-      const m = models[id]
-      console.log(`  - ${id}  name=${m?.name ?? "?"} ctx=${m?.limit?.context ?? "?"} out=${m?.limit?.output ?? "-"}`)
+      const modelEntry = models[id]
+      console.log(`  - ${id}  name=${modelEntry?.name ?? "?"} ctx=${modelEntry?.limit?.context ?? "?"} out=${modelEntry?.limit?.output ?? "-"}`)
     }
     if (ids.length > 40) console.log(`  ... 还有 ${ids.length - 40} 条`)
   } catch (error) {

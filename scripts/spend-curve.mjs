@@ -1,11 +1,3 @@
-// scripts/spend-curve.mjs —— 摸「每 token 花多少积分」的成本曲线
-//
-// 只认 `/api/oauth/usage` 的 `current_plan.used_credits`（服务端累计已用，只增不减）。
-// 每轮：读 used → 发一次请求 → 等结算 → 再读 used。
-//
-// 为什么先做曲线而不是直接烧 1M：1M 输出按当前费率约 500 积分，
-// 而账号只有 ~1965。先用小样本拟合出单价，再把 1M 的成本算出来。
-
 import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
 
@@ -13,7 +5,7 @@ import { PhanthyCodeAuthPlugin } from "../index.mjs"
 
 const store = JSON.parse(readFileSync(homedir() + "/.config/magpie/plugin-auth.json", "utf8"))
 const auth = store.phanthycode ?? {}
-const H = {
+const HEADERS = {
   authorization: `Bearer ${auth.access || auth.key}`,
   "user-agent": "phanthy-code-cli/2.51.0",
   "x-phanthy-client-source": "desktop",
@@ -21,13 +13,12 @@ const H = {
 }
 
 async function used() {
-  const res = await fetch("https://code.phanthy.com/api/oauth/usage", { headers: H })
+  const res = await fetch("https://code.phanthy.com/api/oauth/usage", { headers: HEADERS })
   const json = await res.json()
-  const p = json.current_plan ?? {}
-  return { used: Number(p.used_credits), remaining: Number(p.remaining_credits) }
+  const currentPlan = json.current_plan ?? {}
+  return { used: Number(currentPlan.used_credits), remaining: Number(currentPlan.remaining_credits) }
 }
 
-/** 等 used_credits 稳定：连续两次相同且给了至少一次结算窗口 */
 async function settle(prev, { tries = 12, gapMs = 4000 } = {}) {
   await new Promise((r) => setTimeout(r, gapMs))
   let last = await used()
@@ -43,7 +34,6 @@ async function settle(prev, { tries = 12, gapMs = 4000 } = {}) {
 const plugin = await PhanthyCodeAuthPlugin({}, { fetch: globalThis.fetch })
 const loader = await plugin.auth.loader(async () => auth, { id: "phanthycode" })
 
-// 用「数数」把输出长度钉住：模型数到 N 就用掉大约那么多 token
 const sizes = [200, 800, 2000, 4000, 8000]
 const model = process.argv[2] ?? "deepseek-v4.1-flash-1017"
 

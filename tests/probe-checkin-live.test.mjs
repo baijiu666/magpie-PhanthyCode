@@ -1,11 +1,3 @@
-// tests/probe-checkin-live.test.mjs —— scripts/probe-checkin-live.mjs 的静态 + 单元测试
-//
-// 两条硬约束：
-//   ① **绝不读真实 `~/.config/magpie/plugin-auth.json`，也绝不调用真实 checkin**：
-//      登录态用临时 HOME + 假数据注入，插件用假工厂注入；整套测试在 network-guard 下跑。
-//   ② 旧版脚本**没有导出任何纯函数**、且 import 就会读真实登录态并真的领取 ——
-//      所以动态用例先静态确认「已导出」，不满足就直接失败，绝不去 import 旧版。
-
 import test from "node:test"
 import assert from "node:assert/strict"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -14,17 +6,10 @@ import { join } from "node:path"
 
 const SCRIPT = new URL("../scripts/probe-checkin-live.mjs", import.meta.url)
 
-/** 脚本源码（静态断言用；不执行、不 import） */
 function sourceText() {
   return readFileSync(SCRIPT, "utf8")
 }
 
-/**
- * 安全加载被测脚本。
- *
- * 旧版没有 `export function ...`，import 它会直接执行：读真实登录态、发起真实领取。
- * 因此这里先断「已导出纯函数」，不满足就红，绝不 import。
- */
 async function load() {
   assert.match(
     sourceText(),
@@ -34,7 +19,6 @@ async function load() {
   return import(SCRIPT.href)
 }
 
-/** 假 auth 节点：形状照抄 magpie 的 oauth 登录态（值全是假的） */
 const AUTH_NODE = {
   type: "oauth",
   access: "access-value",
@@ -48,7 +32,6 @@ const AUTH_NODE = {
   metadata: { email: "user@example.com", kind: "oauth" },
 }
 
-/** 临时 HOME（带 .config/magpie 目录），用完删掉 */
 function makeHome(t) {
   const home = mkdtempSync(join(tmpdir(), "probe-checkin-"))
   mkdirSync(join(home, ".config", "magpie"), { recursive: true })
@@ -72,8 +55,6 @@ function capture() {
     text: () => lines.join("\n"),
   }
 }
-
-// ───────────────────────────── 静态面（旧版也应最多只在这里失败）─────────────────────────────
 
 test("脚本只读 .phanthycode，不静默回退到别的 provider", () => {
   const text = sourceText()
@@ -101,8 +82,6 @@ test("脚本顶层不做 IO / 网络，执行入口放文件末尾", () => {
   assert.match(text, /import\.meta\.url/, "直接执行判定应基于 import.meta.url")
 })
 
-// ───────────────────────────── 纯函数：参数解析 ─────────────────────────────
-
 test("parseArgs：无参数默认不执行，--yes 才打开真实领取", async () => {
   const { parseArgs } = await load()
 
@@ -111,8 +90,6 @@ test("parseArgs：无参数默认不执行，--yes 才打开真实领取", async
   assert.deepEqual(parseArgs(["--help"]), { yes: false, help: true, unknown: [] })
   assert.deepEqual(parseArgs(["--nope"]), { yes: false, help: false, unknown: ["--nope"] })
 })
-
-// ───────────────────────────── 纯函数：登录态读取与 auth 形状 ─────────────────────────────
 
 test("extractAuthNode：只认 phanthycode，缺了要清晰报错且不回退", async () => {
   const { extractAuthNode } = await load()
@@ -158,8 +135,6 @@ test("buildCheckinAuth：完整保留 auth 形状（含 accountScope / metadata�
   assert.notEqual(auth.metadata, AUTH_NODE.metadata, "metadata 应复制一份，不改原对象")
 })
 
-// ───────────────────────────── 纯函数：结果与脱敏 ─────────────────────────────
-
 test("summarizeResult：只留 outcome/credit/streak/message", async () => {
   const { summarizeResult } = await load()
 
@@ -201,8 +176,6 @@ test("maskMessage：手机号 / 邮箱 / token 形状都脱敏", async () => {
   assert.equal(maskMessage(undefined), "")
 })
 
-// ───────────────────────────── 行为：无 --yes 只预演 ─────────────────────────────
-
 test("无参数：只打印将执行的影响，绝不调用 checkin", async (t) => {
   const { run } = await load()
   const home = makeHome(t)
@@ -229,7 +202,6 @@ test("无参数：只打印将执行的影响，绝不调用 checkin", async (t)
   assert.match(text, /写本机设备密钥/)
   assert.match(text, /注册失败/)
   assert.match(text, /outcome \/ credit \/ streak \/ message/)
-  // 不能把任何凭据值打出来
   assert.doesNotMatch(text, /access-value|refresh-value|uid-value|scope-value/)
 })
 
@@ -244,11 +216,8 @@ test("预演文案：设备未就绪会先注册再领取，注册失败不领�
   assert.match(text, /随后才读取状态、领取今日奖励/)
   assert.match(text, /注册失败则直接 failed 且不领取/)
   assert.match(text, /不会发推理请求，也不会调用 loader/)
-  // 预演同样不得输出任何凭据值
   assert.doesNotMatch(text, /access-value|refresh-value|uid-value|scope-value/)
 })
-
-// ───────────────────────────── 行为：--yes 才真执行（假插件注入）─────────────────────────────
 
 test("--yes：把完整 auth 交给 checkin，输出只含四个字段且已脱敏", async (t) => {
   const { run } = await load()
@@ -335,8 +304,6 @@ test("插件抛错：不把堆栈或 token 泄出去，退出码 1", async (t) =
   assert.match(text, /outcome : failed/)
   assert.doesNotMatch(text, /user@example\.com|refresh-value/)
 })
-
-// ───────────────────────────── 行为：输入错误要清晰 ─────────────────────────────
 
 test("只有 .phanthy 节点：退出码 2、报错指出 phanthycode、不调用插件", async (t) => {
   const { run } = await load()

@@ -1,8 +1,3 @@
-// tests/oauth-pkce.test.mjs —— PKCE + 本机 loopback 回调
-//
-// 全部走真实 127.0.0.1 HTTP，不触外网；每个用例结束都关闭服务器，不留句柄。
-// 跑法：node --test tests/oauth-pkce.test.mjs
-
 import test from "node:test"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
@@ -64,13 +59,9 @@ test("startLoopback：正确回调 → wait() 解析 { code, state, query }", as
 })
 
 test("Host: localhost 也要接受 —— 厂商会把 redirect_uri 的 127.0.0.1 改写成 localhost", async () => {
-  // 真机事故（2026-11-09）：授权服务器把 redirect_uri 里的 `127.0.0.1` 换成 `localhost`
-  // 再跳回来，而 loopback 只认 `Host: 127.0.0.1:<port>` ⇒ 浏览器拿到 404 ⇒
-  // `wait()` 永不 resolve ⇒ magpie 界面无限转圈。这条锁死它。
   const state = randomState()
   await withFlow({ state }, async (flow) => {
     const wait = flow.wait()
-    // 用 Host: localhost 打（Node 的 fetch 不能改 Host 头，直接走 http.request）
     const { request } = await import("node:http")
     const res = await new Promise((resolve, reject) => {
       const req = request(
@@ -171,7 +162,6 @@ test("缺 code → wait() reject", async () => {
   const state = randomState()
   await withFlow({ state }, async (flow) => {
     const wait = flow.wait()
-    // 先挂上断言：服务器可能在 fetch 的响应体读完之前就 reject
     const rejected = assert.rejects(wait, /缺少有效 code/)
     const res = await fetch(callbackUrl(flow, { state }))
     assert.equal(res.status, 400)
@@ -219,7 +209,6 @@ test("close() → 等待者 reject，且重复调用安全", async () => {
   flow.close()
   await assert.rejects(wait, /已关闭/)
 
-  // close 之后再 wait 也应该立刻 reject
   await assert.rejects(flow.wait(), /已关闭/)
 })
 

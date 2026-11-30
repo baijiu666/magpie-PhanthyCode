@@ -1,9 +1,3 @@
-// scripts/probe-loader.mjs —— 直接调插件 loader 的 fetch，复现 magpie 网关的 403
-//
-// 目的：网关上「phanthy/Phanthy-fast 403 request_not_authorized」，
-//      但 scripts/probe-e2e.mjs 自己拼的请求是 200。差异一定在插件 loader 的实现里。
-//      本脚本走**插件自己的代码路径**，把实际发出去的头打印出来对比。
-
 import { readImportedAccess } from "../src/local-import.mjs"
 import { fingerprint } from "../src/credential.mjs"
 import { PhanthyCodeAuthPlugin } from "../index.mjs"
@@ -32,13 +26,13 @@ console.log()
 
 const plugin = await PhanthyCodeAuthPlugin({}, {
   fetch: async (url, init) => {
-    const u = String(url)
-    if (u.includes("/v1/messages")) {
+    const requestUrl = String(url)
+    if (requestUrl.includes("/v1/messages")) {
       console.log("=== 实际发出的推理请求 ===")
-      console.log(`  URL    : ${u}`)
-      const h = new Headers(init?.headers ?? {})
+      console.log(`  URL    : ${requestUrl}`)
+      const requestHeaders = new Headers(init?.headers ?? {})
       const order = []
-      for (const [k, v] of h) {
+      for (const [k, v] of requestHeaders) {
         const lower = k.toLowerCase()
         if (lower === "authorization") order.push(`  ${k}: (len=${String(v).length})`)
         else if (lower === "x-phanthy-proof-signature") order.push(`  ${k}: ${String(v).slice(0, 20)}… (len=${String(v).length})`)
@@ -73,8 +67,6 @@ console.log("=== 通过 loader.fetch 发请求 ===")
 try {
   const res = await loader.fetch(`${loader.baseURL}/messages`, {
     method: "POST",
-    // 真正的请求头由 loader.fetch 重建（它会丢掉宿主的 UA 再写官方 UA）；
-    // 这里显式带一份只为让 check-ua 的静态扫描认出本脚本没有透传宿主 UA。
     headers: {
       "content-type": "application/json",
       "anthropic-version": "2023-06-01",

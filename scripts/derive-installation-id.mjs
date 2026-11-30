@@ -1,21 +1,4 @@
 #!/usr/bin/env node
-// scripts/derive-installation-id.mjs —— 离线派生 / 反查 installationId
-//
-// 官方算法已于 2026-11-09 真机实测确认（见 src/installation-id.mjs 文件头）：
-//   installationId = "di_" + base64url(sha256(SPKI_DER[12:]))
-// 这个脚本不发任何请求：
-//
-//   给一把公钥 → 直接算出官方 installationId（也可列出全部候选做对照）；
-//   拿到真实 installationId → `--match` 直接判定是哪条规则。
-//
-// 用法：
-//   node scripts/derive-installation-id.mjs --public-key <SPKI base64url>
-//   node scripts/derive-installation-id.mjs --public-key <...> --match <真实值>
-//   node scripts/derive-installation-id.mjs --generate
-//   node scripts/derive-installation-id.mjs --scope <account.uuid>   # ⚠ 旧公式，只做对照
-//
-// ⚠ `--scope` 是**已被否证**的公式（哈希的是 accountScope，官方哈希公钥），保留只为
-//   跟旧记录对照；它算出来的值服务端永远不认。
 
 import { createHash, randomUUID } from "node:crypto"
 
@@ -76,7 +59,6 @@ if (args.unknown) {
   process.exit(2)
 }
 
-// @deprecated 旧公式：哈希的是 accountScope（官方哈希公钥）。只做对照，服务端永远不认。
 if (args.scope) {
   const id = installationIdFromScope(args.scope)
   console.log(`\n规则（已废弃）：${"base64url(sha256(accountScope))"}\n派生值：${id}\n长度：${id.length}`)

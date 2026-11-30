@@ -1,10 +1,3 @@
-// scripts/dump-static-models.mjs —— 从真实目录生成 context.mjs 的静态兜底表
-//
-// 静态兜底只在「未登录 / 目录拉不到」时用，但**必须与真实目录同形**：
-// 早期写死了 5 条（含两条根本不存在的 claude-*），用户没登录时看到的就是假列表。
-//
-// 输出可直接粘进 src/context.mjs 的 MODELS。
-
 import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
 
@@ -47,7 +40,6 @@ for (const m of models) {
   const ctx = Number(m.context_window_tokens ?? m.context_window ?? 0)
   const effort = m.capabilities?.effort === true
 
-  // 生成一行：["id", "显示名", 可选上下文, 可选 effort]
   const parts = [JSON.stringify(id), JSON.stringify(label)]
   if (effort) parts.push('"high"')
   console.log(`  [${parts.join(", ")}],${ctx ? ` // ${(ctx / 1_000_000).toFixed(0)}M` : ""}`)

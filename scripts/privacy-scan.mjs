@@ -1,18 +1,4 @@
 #!/usr/bin/env node
-/**
- * privacy-scan —— 公开仓库前的脱敏检查。
- *
- * 用法：
- *   node scripts/privacy-scan.mjs            # 扫当前仓库（已跟踪 + 未跟踪但没被忽略）
- *   node scripts/privacy-scan.mjs <目录>      # 扫指定目录
- *   node scripts/privacy-scan.mjs --staged   # 只扫已暂存的改动
- *
- * 退出码：0 = 干净；1 = 有命中（逐条打印 file:line 规则名）。
- *
- * ★ 这份脚本只认「形状」，不认具体值 —— 所以它自己可以进仓库。
- *   已知的假值（13800138000 / user@example.com / 138****8000 …）在 ALLOW 里放行，
- *   否则每个文档示例都会被它误报。
- */
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
@@ -20,10 +6,8 @@ import { execFileSync } from "node:child_process";
 const args = process.argv.slice(2);
 const staged = args.includes("--staged");
 const root = path.resolve(args.find((a) => !a.startsWith("--")) ?? ".");
-/** 无 git 时退化成遍历：覆盖面变了，必须在结论里写出来（否则就是静默降级） */
 let degraded = false;
 
-/** 明确安全的假值 / 占位符（判据：整串命中才算，不做模糊匹配） */
 const ALLOW = [
   "13800138000", "13800000000", "13900000000", "18888888888", "13312345678",
   "138****8000", "123****4567", "189****8051", "199****0000",
@@ -41,15 +25,12 @@ const RULES = [
   ["本机用户目录", /[A-Za-z]:[\\/]{1,4}Users[\\/]{1,4}[A-Za-z0-9][^\s"'`)]*/g],
   ["密钥目录", /[A-Za-z]:[\\/]{1,4}(?:MyKey|Keys)[\\/]?/g],
   ["Cookie 值", /\b(?:set-)?cookie\s*[:=]\s*["'`][^"'`]{20,}/gi],
-  // ── 上游业务面（审计 F5：联调产物把真账号数据带进仓库的历史形态）────────
-  // 只认「脱敏前的原始值」形状，不认源码里的字段名 —— 字段名是协议文档的一部分。
   ["上游作用域（accountScope 真值）", /"accountScopeMasked"\s*:\s*"[^"]+"/g],
   ["上游 token 长度/指纹", /\blen=\d{2,5}\s+sha8=[0-9a-f]{8}\b/g],
   ["上游 installationId（uuid 形态真值）", /"installationId"\s*:\s*"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}/gi],
   ["上游 409 响应体键名+公钥值", /"(?:public_key|device_signature|inference_public_k\w*)"\s*:\s*"[A-Za-z0-9_-]{40,}"/g],
 ];
 
-/** 这些邮箱/域名是文档示例或 GitHub 托管地址，不算泄露 */
 const MAIL_OK = /@(?:users\.noreply\.github\.com|example\.(?:com|org)|localhost)$|^git@github\.com$|^(?:user|someone|test|you|name|me|foo|bar|a|b|1|2|x|y|abc|demo)@/i;
 const IP_OK = /^(?:127\.|0\.0\.0\.0|10\.0\.0\.1|192\.0\.2\.)/;
 
@@ -65,15 +46,13 @@ const files = (() => {
     return execFileSync("git", ["-C", root, "-c", "core.quotepath=false", "ls-files", "--cached", "--others", "--exclude-standard"], { encoding: "utf8" })
       .split("\n").filter(Boolean);
   } catch {
-    // 不是 git 仓库：退化成遍历。**这等于丢了 .gitignore 边界**，
-    // 以前是一声不响地继续（审计 F25：无 git 也 PASS，覆盖面静默降级），现在显式说明。
     degraded = true;
     const out = [];
     const walk = (d) => {
       for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-        const p = path.join(d, e.name);
-        const rel = path.relative(root, p).split(path.sep).join("/");
-        if (e.isDirectory()) { if (!SKIP_DIR.test(rel + "/")) walk(p); continue; }
+        const filePath = path.join(d, e.name);
+        const rel = path.relative(root, filePath).split(path.sep).join("/");
+        if (e.isDirectory()) { if (!SKIP_DIR.test(rel + "/")) walk(filePath); continue; }
         out.push(rel);
       }
     };

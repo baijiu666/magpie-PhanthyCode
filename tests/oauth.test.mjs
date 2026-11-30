@@ -1,5 +1,3 @@
-// tests/oauth.test.mjs —— 授权地址 / 换票 / 续期 / 错误分类（离线，注入 fetch）
-
 import test from "node:test"
 import assert from "node:assert/strict"
 
@@ -90,10 +88,8 @@ test("换票：POST 到 /oauth/token，content-type 是 form，响应归一成�
   assert.equal(calls.length, 1)
   assert.equal(calls[0].url, `${BASE}${TOKEN_PATH}`)
   assert.equal(calls[0].init.method, "POST")
-  // L-5：换票是带 refresh_token / code 的写入面，绝不能自动跟随 3xx 到别的站点
   assert.equal(calls[0].init.redirect, "manual")
   assert.match(String(calls[0].init.headers["content-type"]), /application\/x-www-form-urlencoded/)
-  // 换票 / 续期也带官方客户端 2.51.0 的固定头；只发 content-type 会被风控当异常客户端
   assert.equal(calls[0].init.headers["user-agent"], "phanthy-code-cli/2.51.0")
   assert.equal(calls[0].init.headers["x-app"], "cli")
   assert.equal(calls[0].init.headers["x-phanthy-client-version"], "2.51.0")
@@ -113,7 +109,6 @@ test("续期：grant_type=refresh_token，响应没有新 refresh 时返回空�
 
   assert.match(String(calls[0].init.body), /grant_type=refresh_token/)
   assert.match(String(calls[0].init.body), /refresh_token=refresh-test/)
-  // 官方 refresh 请求带存储的 scope；插件带请求时的同一组
   assert.equal(new URLSearchParams(String(calls[0].init.body)).get("scope"), SCOPES.join(" "))
   assert.equal(calls[0].init.redirect, "manual", "续期同样不许自动跟随 3xx")
   assert.equal(token.access, "access-2")

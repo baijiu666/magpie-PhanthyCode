@@ -1,15 +1,3 @@
-// tests/origin.test.mjs —— 出站 URL / origin 闸门（离线）
-//
-// 为什么单独锁：插件会把**用户凭据**（Bearer / 设备签名头）发到 `input` 指向的地方。
-// 只要有一条出口允许「凭据 + 任意主机」，一次拼装错误就把账号送出去了。静态门禁
-// （scripts/check.mjs）只看形态，看不出「这个 URL 到底属于谁」。
-//
-// 判据（AGENTS 铁律：`*_ALLOW_*` 这类闸门必须能被测试直接断言）：
-//   · protocol 必须 https
-//   · origin 必须与 src/context.mjs 的 BASE **完全一致**（不做后缀/前缀近似）
-//   · 不允许 userinfo（`user:pass@` 或 `trusted@evil`）
-//   · 相对路径只许以单个 `/` 开头（`//host` 是协议相对的绝对 URL）
-
 import test from "node:test"
 import assert from "node:assert/strict"
 
@@ -25,7 +13,6 @@ import {
 
 const ORIGIN = new URL(BASE).origin
 
-/** 必须被拒绝的输入（覆盖 AGENTS 要求的六类：evil 子域 / userinfo / http / 无协议 / 畸形 + 相似域） */
 const REJECT = [
   ["evil 子域", "https://evil.phanthy.com/api/phanthy_code/models"],
   ["可信主机的子域", "https://code.phanthy.com.evil.com/api"],
@@ -53,7 +40,6 @@ test("合法绝对 URL：原样返回 URL 对象，protocol=https、origin 不�
   assert.equal(url.protocol, "https:")
   assert.equal(url.origin, ORIGIN)
   assert.equal(url.href, `${BASE}/api/oauth/usage?limit=5`)
-  // URL 对象同样接受（fetch 的真实入参形态之一）
   assert.equal(assertTrustedUrl(new URL(`${BASE}/api/phanthy_code/models`)).href, `${BASE}/api/phanthy_code/models`)
 })
 
@@ -116,7 +102,6 @@ test("拒绝理由可区分（协议 / 凭据 / 主机 / 路径），便于排�
   assert.equal(reasonOf("https://alice:user@code.phanthy.com/api"), "userinfo")
   assert.equal(reasonOf("https://evil.phanthy.com/api"), "origin")
   assert.equal(reasonOf("https://"), "not-absolute")
-  // 相对路径分支只在出口入口（trustedUrlOf）里走
   assert.equal(exitReasonOf("code.phanthy.com/api"), "path")
   assert.equal(exitReasonOf("//evil.com/api"), "protocol-relative")
 })

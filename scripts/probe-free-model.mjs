@@ -1,14 +1,3 @@
-// scripts/probe-free-model.mjs —— 测「这个模型一次请求到底扣不扣积分」
-//
-// 用法：node scripts/probe-free-model.mjs <model-id> [--json]
-//
-// 量法：钱包 availablePoints 的差值。
-//   · 请求前取一次 → 发一次 max_tokens=24 的请求 → 等结算 → 再取一次
-//   · 同时读 reservedPoints（服务端用「预留」占位，结算后归还）
-//
-// ⚠ 只能**串行**跑：积分是账号级的，两个模型同时测会互相污染。
-//   脚本自己带一把文件锁（.probe-lock），并发的调用会排队。
-
 import { existsSync, readFileSync, writeFileSync, unlinkSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
@@ -51,11 +40,6 @@ const log = (msg) => {
   if (!asJson) console.log(msg)
 }
 
-// 认证来源二选一：
-//   ① 本机凭据文件（桌面端登录过）
-//   ② magpie 自己存的插件登录态 `~/.config/magpie/plugin-auth.json`
-//      —— 浏览器登录只写这里，`.credentials.json` 不存在。
-//   只读，绝不回写 magpie 的目录。
 function accessFromMagpie() {
   const file = join(homedir(), ".config", "magpie", "plugin-auth.json")
   if (!existsSync(file)) return ""
@@ -75,11 +59,10 @@ function accessToken() {
 
 const access = accessToken()
 
-// 认证走插件的 loader；注册记录已经存在（0.2.15 起默认允许注册）
 const plugin = await PhanthyCodeAuthPlugin({}, { fetch: globalThis.fetch })
 const loader = await plugin.auth.loader(async () => ({ type: "api", key: access }), { id: "phanthy" })
 
-const H = {
+const HEADERS = {
   authorization: `Bearer ${access}`,
   "user-agent": "phanthy-code-cli/2.51.0",
   "x-phanthy-client-source": "desktop",
@@ -87,16 +70,16 @@ const H = {
 }
 
 async function wallet() {
-  const res = await fetch("https://code.phanthy.com/api/work/rewards?limit=5", { headers: H })
+  const res = await fetch("https://code.phanthy.com/api/work/rewards?limit=5", { headers: HEADERS })
   if (!res.ok) throw new Error(`rewards HTTP ${res.status}`)
   const body = await res.json()
-  const w = body.wallet ?? {}
+  const walletPayload = body.wallet ?? {}
   return {
-    available: Number(w.availablePoints ?? NaN),
-    reserved: Number(w.reservedPoints ?? NaN),
-    total: Number(w.totalPoints ?? NaN),
-    subscription: Number(w.sourceSummaries?.subscription?.remainingPoints ?? NaN),
-    campaign: Number(w.sourceSummaries?.campaign?.remainingPoints ?? NaN),
+    available: Number(walletPayload.availablePoints ?? NaN),
+    reserved: Number(walletPayload.reservedPoints ?? NaN),
+    total: Number(walletPayload.totalPoints ?? NaN),
+    subscription: Number(walletPayload.sourceSummaries?.subscription?.remainingPoints ?? NaN),
+    campaign: Number(walletPayload.sourceSummaries?.campaign?.remainingPoints ?? NaN),
   }
 }
 
@@ -125,7 +108,7 @@ try {
     parsed = JSON.parse(text)
   } catch {}
 
-  const result = {
+  const probeReport = {
     model,
     httpStatus: res.status,
     ms,
@@ -145,7 +128,6 @@ try {
     log(`响应      : ${text.slice(0, 200)}`)
   }
 
-  // 结算要时间（先预留、后结算），多等几轮取稳定值
   let after = await wallet()
   for (let i = 0; i < 6; i++) {
     await new Promise((r) => setTimeout(r, 2000))
@@ -161,22 +143,21 @@ try {
 
   const deltaAvailable = after.available - before.available
   const deltaReserved = after.reserved - before.reserved
-  result.delta = deltaAvailable
-  result.deltaReserved = deltaReserved
+  probeReport.delta = deltaAvailable
+  probeReport.deltaReserved = deltaReserved
 
-  // 判定：可用额度没降、预留也回落到 0 ⇒ 这次请求没花积分
   const spent = deltaAvailable < 0
-  result.free = !spent
-  result.note = spent
+  probeReport.free = !spent
+  probeReport.note = spent
     ? `扣了 ${Math.abs(deltaAvailable)} 积分`
     : deltaReserved > 0
       ? "可用未降，但仍有预留未结算 —— 需要复查"
       : "可用额度未下降 ⇒ 不扣积分"
 
   log(`差额      : ${deltaAvailable}（预留 ${deltaReserved}）`)
-  log(`判定      : ${result.note}`)
+  log(`判定      : ${probeReport.note}`)
 
-  if (asJson) console.log(JSON.stringify(result))
+  if (asJson) console.log(JSON.stringify(probeReport))
 } finally {
   releaseLock()
 }

@@ -1,19 +1,4 @@
 #!/usr/bin/env node
-// 装本地 git 钩子：pre-commit（提交前脱敏）+ pre-push（推送前分级门禁）。
-//
-// 为什么要有这个：CI 的五步（check / test / docs / privacy / pack）过去只靠人自觉跑。
-// 漏一次就是「推上去才发现红」，红一次就是一封邮件 + 一轮返工。而本仓库实测：
-//   check.mjs 约 0s、privacy-scan 约 0s、node --test 326 条约 2s、npm pack 约 1s
-// —— 整套在本地跑完不到 5 秒，没有任何理由留到 CI 才发现。
-//
-// 两个钩子的分工：
-//   pre-commit  privacy-scan --staged   只扫本次暂存的文件。毫秒级，防的是「秘密进了历史」。
-//   pre-push    快档（每次推送）        check + privacy
-//               全档（只在合入点）      + npm test + check-docs + npm pack --dry-run
-//               合入点 = 推 main / 首次推一个新分支（git push -u）/ PLUGIN_FULL=1
-//
-// 用法：node scripts/install-hooks.mjs
-// 卸载：rm .git/hooks/pre-commit .git/hooks/pre-push
 
 import { copyFileSync, existsSync, chmodSync, mkdirSync } from "node:fs"
 import { execFileSync } from "node:child_process"
@@ -53,7 +38,6 @@ for (const name of wanted) {
   try {
     chmodSync(dst, 0o755)
   } catch {
-    // Windows 上 chmod 基本无效，git 也不靠它判断可执行 —— 忽略。
   }
   console.log(`${existed ? "已覆盖" : "已安装"}  .git/hooks/${name}`)
 }

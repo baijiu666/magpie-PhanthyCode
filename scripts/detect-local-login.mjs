@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-// scripts/detect-local-login.mjs —— 只读检查本机有没有可导入的 Phanthy 登录
-//
-// 只报「文件在不在 / 有哪些字段 / 字段类型 / 分类 / 剩余秒数」，**不打印任何值**。
-// 不启动桌面端、不联网、不读无关文件、不碰凭据管理器。
-//
-// 用法：
-//   node scripts/detect-local-login.mjs [--home <用户目录>] [--json]
 
 import { candidateFiles, detectLocalLogin, summarizeDetection } from "../src/local-import.mjs"
 

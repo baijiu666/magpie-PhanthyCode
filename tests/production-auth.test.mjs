@@ -1,7 +1,3 @@
-// tests/production-auth.test.mjs —— 生产链：profile → 派生ID → 单次注册 → activities → 落盘（离线）
-//
-// 这里测的是**插件本体**用的那条链（loader 现在走它），不是独立探针脚本。
-
 import test, { after, beforeEach } from "node:test"
 import assert from "node:assert/strict"
 import { mkdtempSync, rmSync } from "node:fs"
@@ -51,9 +47,6 @@ function recorder(routes = {}) {
 const ROUTES = {
   [PROFILE_PATH]: { status: 200, body: { account: { uuid: SCOPE } } },
   [REGISTER_PATH]: { status: 200, body: { ok: true } },
-  // ⚠ 令牌必须是**结构合法**的 JWT：isInstallationReady() 现在会校验 exp 与
-  //   inference_public_key 是否与记录一致。裸字符串会被判成「需要换票」，
-  //   于是第二段测试（零请求）会变成又跑一遍注册链。
   [ACTIVITY_SUMMARY_PATH]: (_url, init) => {
     const sent = JSON.parse(init?.body ?? "{}")
     return {
@@ -67,12 +60,8 @@ const ROUTES = {
 }
 
 beforeEach(() => {
-  // 生产链默认零注册；这些用例验证的是「开关打开后」的链，所以显式开
   process.env.PHANTHY_ALLOW_DEVICE_REGISTER = "1"
   _resetInflight()
-  // 每个用例一份干净的设备记录表：所有用例共用同一个 SCOPE，
-  // 而「按作用域找回已注册设备」是被测行为 —— 不清会把上一条用例的记录捡回来，
-  // 让「注册只能一次」的断言看不见注册（测试隔离，不是产品行为）。
   rmSync(join(home, ".cache", "magpie"), { recursive: true, force: true })
 })
 
@@ -92,7 +81,6 @@ test("首次：profile → 注册 → activities 各一次，并把令牌落盘"
   assert.ok(record.registeredAt > 0, "注册时间必须落盘")
   assert.match(record.inferenceToken, /^[\w-]+\.[\w-]+\.[\w-]+$/, "令牌必须是三段式 JWT 并落盘")
 
-  // 三把密钥互不相同，且都落盘（真机实测：device / inference 各是独立的一把）
   const keySet = new Set([record.publicKey, record.devicePublicKey, record.inferencePublicKey])
   assert.equal(keySet.size, 3, "identity / device / inference 必须互不相同")
   assert.ok(record.devicePrivateKey && record.inferencePrivateKey, "两把额外私钥必须落盘")
@@ -144,7 +132,6 @@ test("activities：不发幂等键头，canonical 第 7 段为空", async () => 
 
   const body = JSON.parse(activity.init.body)
   assert.deepEqual(Object.keys(body), ["inference_public_key"])
-  // 绑的是 **inference** 那把（不是 identity / device）—— 三把密钥分工的断言
   const record = readInstallation("acct-no-idem")
   assert.equal(body.inference_public_key, record.inferencePublicKey)
   assert.notEqual(body.inference_public_key, record.publicKey)
@@ -203,7 +190,6 @@ test("409 熔断：失败一次后落盘，期内再调用零请求", async () =
   assert.equal(isRegistrationBlocked(record, () => clock), true)
   assert.equal(record.installationIdMasked, maskInstallationId(record.installationId))
 
-  // 期内：零请求直接抛同一条错误
   const during = recorder(ROUTES)
   _resetInflight()
   await assert.rejects(
@@ -212,7 +198,6 @@ test("409 熔断：失败一次后落盘，期内再调用零请求", async () =
   )
   assert.equal(during.calls.length, 0, "熔断期内不能发任何请求")
 
-  // 过了窗口才允许再试一次
   clock += REGISTRATION_COOLDOWN_MS + 1
   const after = recorder({ ...ROUTES, [REGISTER_PATH]: { status: 200, body: { ok: true } } })
   _resetInflight()
@@ -239,7 +224,6 @@ test("就绪判定认 id 与公钥同源：旧记录（scope 哈希 id）即使�
   const brokenKey = { ...ready, publicKey: "not-a-key" }
   assert.equal(isInstallationReady(brokenKey), false, "公钥坏了也不能算就绪（派生会抛）")
 })
-// ── 稳定身份：按 accountScope 找回旧记录（键是「凭据指纹」的那批）──────────
 
 test("旧键（凭据指纹）下已注册的设备，按 accountScope 找回并迁移，不重新注册", async () => {
   const { ensureInstallation, removeInstallation } = await import("../src/device-key.mjs")
@@ -260,7 +244,6 @@ test("旧键（凭据指纹）下已注册的设备，按 accountScope 找回并
     inferenceToken: fakeInferenceToken({ inferencePublicKey: created.inferencePublicKey }),
   })
 
-  // 新登录：宿主只留 metadata，稳定键下还没有记录
   const { calls, fetchImpl } = recorder(ROUTES)
   const auth = { type: "api", key: "new-token", metadata: { userId: stableKey, accountScope: SCOPE } }
   const record = await ensureInstallationReady({ account: stableKey, auth, fetchImpl })
@@ -272,7 +255,6 @@ test("旧键（凭据指纹）下已注册的设备，按 accountScope 找回并
   assert.equal(readInstallation(stableKey)?.installationId, created.installationId, "迁移到稳定键")
   assert.equal(readInstallation(oldKey), null, "旧键记录清掉")
 
-  // 迁移后仍可零请求复用
   const again = recorder(ROUTES)
   _resetInflight()
   const second = await ensureInstallationReady({ account: stableKey, auth, fetchImpl: again.fetchImpl })
@@ -280,14 +262,6 @@ test("旧键（凭据指纹）下已注册的设备，按 accountScope 找回并
   assert.equal(second.installationId, created.installationId)
   removeInstallation(stableKey)
 })
-
-// ── M-1：0.2.3 的「只有 identity 且已注册」记录，首次调用不许再假 409 ──────
-//
-// 复现（修前，原样）：第一次 ensureInstallationReady 抛
-//   ApiError 409 not_implemented | 安装记录缺少 inference 公钥（重新跑一次设备注册会补齐）
-// 而**一条请求都没发**（`请求: []`）—— 因为 adopt 把缺密钥的记录原样搬到新键，
-// `registeredAt` 又让注册那一步被跳过，第二次才靠 ensureKeyMaterial 自愈。
-// 判据：第一次就 profile(可省) → activities 拿到令牌，且**绝不重新注册**。
 
 test("0.2.3 旧记录（只有 identity、已注册）：首次调用就拿到令牌，不假 409、不重新注册（M-1）", async () => {
   const { ensureInstallation, saveInstallation } = await import("../src/device-key.mjs")
@@ -302,10 +276,8 @@ test("0.2.3 旧记录（只有 identity、已注册）：首次调用就拿到�
   const created = ensureInstallation({ account: oldKey }).record
   saveInstallation(oldKey, {
     ...created,
-    // 0.2.3 的 id 是 accountScope 哈希，不是公钥派生值
     installationId: "di_legacyScopeHash000000000000000000000000",
     installationIdSource: "account_scope",
-    // 0.2.3 只有 identity 那一对
     devicePublicKey: "",
     devicePrivateKey: "",
     inferencePublicKey: "",

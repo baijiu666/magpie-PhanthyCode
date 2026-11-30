@@ -1,8 +1,3 @@
-// tests/loader-binding.test.mjs —— 设备绑定冲突在 loader 边界的语义（离线）
-//
-// 验收条款：409 必须是「账号级设备绑定」这一条明确错误，**不能**被宿主当成 OAuth 失效
-// （那会停用整个账号），并且第二次调用零请求（熔断）。
-
 import test, { after, beforeEach } from "node:test"
 import assert from "node:assert/strict"
 import { mkdtempSync, rmSync } from "node:fs"
@@ -46,17 +41,12 @@ const BINDING_409 = {
 }
 
 test("默认**允许**注册（0.2.15 扭转语义）；显式设 0 才拒绝，且错误是 501 not_implemented", async () => {
-  // 0.2.15 之前是「必须设 =1 才允许」。那个设计在真机上必然失败：
-  // magpie 是独立进程，用户在 shell 里 set 的环境变量它看不到 ⇒
-  // 登录成功、额度正常、模型 13 条，一发推理却回「推理面未接通」。
-  // 现在默认允许，`=0` 是显式 opt-out。
   delete process.env.PHANTHY_ALLOW_DEVICE_REGISTER
   clearInstallation("acct-default")
   const { calls, fetchImpl } = recorder(BINDING_409)
   const plugin = await PhanthyCodeAuthPlugin({}, { fetch: fetchImpl })
   const loader = await plugin.auth.loader(async () => ({ ...AUTH, uid: "acct-default" }), { id: "phanthycode" })
 
-  // 默认会真的去注册（这里服务端回 409，落到绑定冲突那条分支 —— 证明请求发出去了）
   await assert.rejects(
     () => loader.fetch("https://code.phanthy.com/v1/messages", { method: "POST", body: "{}" }),
     (error) => {
@@ -78,8 +68,6 @@ test("显式 PHANTHY_ALLOW_DEVICE_REGISTER=0 → 一条请求都不发，501 说
   await assert.rejects(
     () => loader.fetch("https://code.phanthy.com/v1/messages", { method: "POST", body: "{}" }),
     (error) => {
-      // 审计 F2：opt-out ≠ 服务端已绑定官方桌面端公钥。409 是可退避的（宿主每轮重试），
-      // 而真实原因是「推理面被显式关掉了」，所以用 501 + 说明怎么解除。
       assert.equal(error.status, 501)
       assert.equal(error.code, "not_implemented")
       assert.equal(error.signIn, undefined, "不能带 signIn：那会停用整个账号")
@@ -135,8 +123,6 @@ test("第二次调用：熔断生效，零请求直接抛同一条错误", async
 })
 
 test("数据面不受影响：模型目录照常可用", async () => {
-  // 目录行必须带合法价格：单条缺价按三态契约**不列**（`src/catalog.mjs` 的 `creditsOf`），
-  // 所以夹具里显式写厂商真实标价（phanthy-fast = 0 积分）。
   const { fetchImpl } = recorder({
     "/api/phanthy_code/models": {
       status: 200,

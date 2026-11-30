@@ -1,32 +1,4 @@
 #!/usr/bin/env node
-// scripts/verify-protocol.mjs —— 最小联网协议验证（探针 A/B）+ 可注入的离线外壳
-//
-// 目的：只用**一次 OAuth + 一次模型目录 + 最多两次设备注册 + 一次 activities/summary**
-// 把剩余字段钉死，**不调用任何推理接口**、不消耗推理 credits。
-//
-// 两次注册不是「同策略重试」，各自定死一件事：
-//   探针 A（新 I1，四字段 body）：不给 device_public_key / device_signature /
-//     inference_public_key，让服务端用 4xx + code 告诉我们必填集；
-//   探针 B（新 I2，**三把独立密钥**）：public_key=device 公钥以外的 identity、
-//     device_public_key=device、inference_public_key=inference；
-//     device_signature 用 device 私钥签、v1 头用 identity 私钥签（2026-11-09 真机实测）。
-//
-// 为什么要新 I2：`idempotency-key` 是 `register:<installationId>`，而 id 只由 identity
-// 公钥决定，复用同一把公钥会被服务端去重，第二次等于白花 — 已修。
-//
-// activities/summary：body 只有 `{inference_public_key}`（inference 那把），走同一套
-// v1 签名（identity 私钥），但**没有幂等键** —— canonical 第 7 段是空串，
-// 请求头也不发 `idempotency-key`。
-//
-// 用法（在插件仓库根目录，由管理员执行）：
-//   node scripts/verify-protocol.mjs [--account-scope <作用域>] [--register 1|2] \
-//        [--activities] [--base https://code.phanthy.com] [--report <文件名>]
-//
-// 安全边界（写死在代码里）：
-//   · 计数器封顶：oauth 1 / models 1 / register 2 / activities 1，超了直接退出；
-//   · 出现 `/v1/messages`、`/v1/responses`、`/v1/chat/completions` 就拒绝；
-//   · 输出全部走 `redact()`：token / 私钥只出现在内存，报告里只有长度与错误码；
-//   · 不读桌面端 settings.json，不启动 sidecar，每次运行都是全新设备身份。
 
 import { createHash, randomUUID } from "node:crypto"
 import { readFileSync, writeFileSync } from "node:fs"
@@ -58,12 +30,10 @@ export const CATALOG_PATH = "/api/phanthy_code/models"
 export const ACTIVITY_PATH = "/api/oauth/activities/summary"
 export const EDITION = "phanthy_work"
 
-/** 探针 A 的 body：只有四个字段，用来逼出服务端的必填集 */
 export function probeABody({ publicKey, platform, version }) {
   return { public_key: publicKey, edition: EDITION, platform, version }
 }
 
-/** 脱敏：长度 + 前 8 位 sha256，绝不输出原值 */
 export function redact(value) {
   const text = String(value ?? "")
   if (!text) return "<empty>"
@@ -78,10 +48,6 @@ function assertNotForbidden(url) {
   }
 }
 
-/**
- * 出站请求的唯一入口：所有请求都过这里（离线测试也断言这一层）。
- * 返回 `{ status, ok, body }`，非 JSON 也只会在 `body._nonJson` 里留片段。
- */
 export async function send({ url, method = "GET", token, json, form, headers: extra = {}, fetchImpl = globalThis.fetch }) {
   assertNotForbidden(url)
   const headers = { "user-agent": OFFICIAL_UA, accept: "application/json", ...extra }
@@ -105,10 +71,6 @@ export async function send({ url, method = "GET", token, json, form, headers: ex
   return { status: res.status, ok: res.ok, body: parsed }
 }
 
-/**
- * 探针 A 的完整请求：四字段 body + 完整 `x-desktop-*` 头（v1 签名覆盖这个 body）。
- * 不秀签名，只在测试里验。
- */
 export function buildProbeA({ token, installationId, publicKey, platform, version, now = Date.now, nonce }) {
   const body = probeABody({ publicKey, platform, version })
   const bodyString = JSON.stringify(body)
@@ -144,12 +106,6 @@ export function buildProbeA({ token, installationId, publicKey, platform, versio
   }
 }
 
-/**
- * 探针 B 的完整请求：**三把独立密钥**（2026-11-09 真机实测的生产契约）。
- * device_signature 用 device 私钥、v1 头用 identity 私钥，`inference_public_key` 是
- * inference（sidecar 会话）公钥。复用 `src/registration.mjs` 的构造器与生产 policy
- * （字段顺序与两条签名同源），只在外面补 token/头。
- */
 export function buildProbeB({ token, record, accountScope, platform, version, now = Date.now, nonce }) {
   const built = buildRegistrationRequest({
     record,
@@ -160,14 +116,9 @@ export function buildProbeB({ token, record, accountScope, platform, version, no
     now,
     nonce,
   })
-  // ⚠ 不再二次修改 body：签名覆盖的是 built.bodyString，改一个字段就对不上
   return { ...built, token }
 }
 
-/**
- * activities/summary：body 只有 `{inference_public_key}`（**inference** 那把），
- * v1 canonical 第 7 段空串，请求头**不发** `idempotency-key`。
- */
 export function buildActivities({ token, record, now = Date.now, nonce }) {
   const body = { inference_public_key: record.inferencePublicKey }
   const bodyString = JSON.stringify(body)
@@ -200,12 +151,6 @@ export function buildActivities({ token, record, now = Date.now, nonce }) {
   }
 }
 
-/**
- * 跑完整验证（可注入 fetch / 固定时间 / 固定 nonce），返回脱敏报告。
- *
- * 顺序：models(A 之前先确认 OAuth 能否用于数据面) → 探针 A → 探针 B（需要 accountScope）
- * → activities（只在注册成功时才发）。任何一步失败都**不**自动重试。
- */
 export async function runVerification({
   token,
   base = "https://code.phanthy.com",
@@ -232,7 +177,6 @@ export async function runVerification({
     if (used[kind] > LIMITS[kind]) throw new Error(`越界：${kind} 已调用 ${used[kind]} 次，上限 ${LIMITS[kind]}`)
   }
 
-  // ── accountScope：只能来自账号档案 account.uuid（缺失即停止，排在注册之前）
   let scope = String(accountScope ?? "").trim()
   if (!scope && profile) {
     take("profile")
@@ -246,7 +190,6 @@ export async function runVerification({
       }
       scope = accountScopeFromProfile(res.body)
     } catch (error) {
-      // 官方顺序 profile → identity → register：取不到就一条注册都不发，避免白烧次数
       report.steps.push({
         step: "profile",
         status: res.status,
@@ -271,7 +214,6 @@ export async function runVerification({
     log(`[1/5] 账号档案：跳过（${scope ? "已给作用域" : "未开启"}）`)
   }
 
-  // ── 模型目录（一次）──────────────────────────────────────────────
   take("models")
   const modelsRes = await send({ url: `${normalizedBase}${CATALOG_PATH}`, token, fetchImpl })
   let catalog = null
@@ -293,7 +235,6 @@ export async function runVerification({
   })
   log(`[2/5] 模型目录：HTTP ${modelsRes.status}` + (catalog ? ` · ${catalog.models.length} 条` : ""))
   if (!modelsRes.ok) {
-    // 401/403 说明凭据根本不能用于数据面：此时再打注册只是白烧授权次数
     report.steps.push({
       step: "stop",
       after: "models",
@@ -306,9 +247,6 @@ export async function runVerification({
     return report
   }
 
-  // ── 设备注册：单次完整请求（官方算法已确认，A/B 双探针作废）──────────
-  // installationId = di_ + base64url(sha256(SPKI_DER[12:]))：只由 identity 公钥决定，
-  // 同一把公钥必然同一个 ID，再拆两个探针只会撞 `idempotency-key`，所以这里只发一次完整 body。
   let regEntry = { step: "register", status: 0, ok: false }
   if (register < 1) {
     report.steps.push({ step: "register", skipped: "disabled_by_flag" })
@@ -351,7 +289,6 @@ export async function runVerification({
       status: res.status,
       ok: res.ok,
       bodyKeys: Object.keys(built.body),
-      // 三把密钥必须互不相同（真机实测）；等于是错的
       threeKeysDistinct: new Set([
         built.body.public_key,
         built.body.device_public_key,
@@ -365,7 +302,6 @@ export async function runVerification({
     report.steps.push(regEntry)
     log(`[3/4] 设备注册：HTTP ${res.status}` + (regEntry.errorCode ? ` · code=${regEntry.errorCode}` : ""))
   }
-  // ── activities/summary：只有注册成功才发 ──────────────────────────
   const registered = regEntry.ok
   const successfulInstallationId = regEntry.ok ? regEntry.installationId : ""
   if (activities && registered && successfulInstallationId) {
@@ -418,16 +354,10 @@ export async function runVerification({
   return report
 }
 
-/** accountScope 是账号标识：报告里只留前 8 位，够核对同一性、看不出全值 */
-/**
- * 这一条登录入口要不要起 loopback 监听。
- * 本机导入是**纯读文件**，一个 socket 都不该开 —— 之前就是这里漏了，进程跑完不退。
- */
 export function needsLoopback(authSource) {
   return authSource !== "local"
 }
 
-/** accountScope 是账号标识：报告里只留前 8 位，够核对同一性、看不出全值 */
 export function maskScope(scope) {
   const text = String(scope ?? "")
   if (!text) return "<empty>"
@@ -452,8 +382,6 @@ export function pluginVersion() {
     return "0.1.0"
   }
 }
-
-// ── CLI 外壳（只在直接执行时跑；被 import 时不联网）─────────────────────
 
 function parseArgs(argv) {
   const out = { base: "https://code.phanthy.com", register: 1, activities: true, profile: false, authSource: "oauth", report: "", accountScope: "" }
@@ -488,7 +416,6 @@ function parseArgs(argv) {
         break
       }
       case "--import":
-        // 旧写法，等价于 --auth-source local
         out.authSource = "local"
         break
       case "--no-activities":
@@ -544,7 +471,6 @@ async function main() {
 
   let token
   if (!needsLoopback(args.authSource)) {
-    // 本机导入：只取云端 access token，不复制 refresh_token / 推理令牌 / 设备私钥
     const detection = detectLocalLogin()
     if (!detection.importable) {
       console.error(`✖ 本机没有可导入的云端登录：\n${summarizeDetection(detection).lines.map((l) => `  ${l}`).join("\n")}`)

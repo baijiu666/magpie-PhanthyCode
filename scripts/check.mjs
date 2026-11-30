@@ -1,17 +1,4 @@
 #!/usr/bin/env node
-// 供应商插件规定 —— 可执行版
-//
-//   node scripts/check.mjs            # 检查当前目录（严格：占位符会失败）
-//   node scripts/check.mjs ../my-plugin
-//   node scripts/check.mjs --template .   # 仅脚手架自身：允许「未命名」占位符
-//
-// 退出码 0 = 合规，1 = 不合规（CI 靠它卡门）。
-//
-// 为什么要有这个：规定写在 md 里只有认真的人会看；写成断言，谁都绕不过去。
-// 它是给**作者自己**用的自查表 —— CI 绿了说明这个插件符合 magpie 的插件契约，
-// 可以放心发布；把结果贴进 issue 也省得维护者一条条问。
-//
-// 它不做任何「提交到社区」的动作：收不收、收哪个，是维护者的事。
 
 import { readFileSync, existsSync, statSync, readdirSync } from "node:fs"
 import { join, resolve } from "node:path"
@@ -24,17 +11,12 @@ const TEMPLATE_MODE = ARGS.includes("--template")
 const ROOT = resolve(ARGS.find((arg) => !arg.startsWith("--")) ?? ".")
 const results = []
 
-/** 脚手架自己的 npm 包名；派生插件用 create.mjs 生成自己的 publish:npm。 */
 const SCAFFOLD_PACKAGE = "magpie-plugin-scaffold"
-/** 模板占位符：派生项目不改就会在 check 里红。 */
 const PLACEHOLDER_PACKAGE_NAME = "unnamed-plugin"
 const PLACEHOLDER_DISPLAY_NAME = "⚠ 未命名插件 Unnamed Plugin"
 const PLACEHOLDER_PROVIDER_NAME = "⚠ 未命名供应商 Unnamed Provider"
 const PLACEHOLDER_MARKERS = ["未命名", "Unnamed", "TODO"]
 const SCAFFOLD_NAMES = new Set([SCAFFOLD_PACKAGE, "magpie-plugin-template", PLACEHOLDER_PACKAGE_NAME])
-/** 与 magpie internal/plugin/store.go 的 pkgName 同一形状：bun 依赖键 / npm 名。
- *  空格、中文、大写都不合法 —— 带空格时 `magpie plugin update` 会报
- *  `unrecognised dependency format: <名字>`。 */
 const NPM_NAME = /^(@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/
 const isDisplayName = (v) => /[\u3400-\u9fff]/.test(v) && /[A-Za-z]/.test(v)
 
@@ -57,14 +39,6 @@ function walk(dir) {
   return out
 }
 
-/**
- * 读到发布脚本里注入的 npm 包名。显示名（package.json.name）与 npm 名是两件事：
- * 前者是卡片标题，后者由 publish:npm 在发布那一刻写入。
- * 查找顺序：scripts/publish-npm.mjs（create 生成）→ publish-npm.mjs（旧写法）
- * → registry-entry.json 的 package（派生项目已填好时）→ 无。
- * @param {object|null} manifest package.json 内容
- * @returns {{name: string, source: string}|null}
- */
 function resolveNpmName(manifest) {
   const candidates = []
   const script = manifest?.scripts?.["publish:npm"]
@@ -89,13 +63,10 @@ function resolveNpmName(manifest) {
         return { name: entry.package, source: entryPath }
       }
     } catch {
-      // 非法 JSON 由后面的 registry 检查单独报
     }
   }
   return null
 }
-
-// ── 读 package.json ───────────────────────────────────────────────────
 
 let pkg = null
 const pkgPath = join(ROOT, "package.json")
@@ -110,7 +81,6 @@ if (ok(existsSync(pkgPath), "package.json 存在", "插件必须是一个 npm �
 const npmInfo = pkg ? resolveNpmName(pkg) : null
 
 if (pkg) {
-  // ── ① 身份 ────────────────────────────────────────────────────────
   ok(typeof pkg.name === "string" && pkg.name.length > 0,
      "package.json 的 name 非空",
      "它同时是卡片标题、git 依赖键与 npm 包名")
@@ -170,7 +140,6 @@ if (pkg) {
      "description 说清楚了签入什么",
      "发现页只显示这一行")
 
-  // ── ② 能不能被加载 ────────────────────────────────────────────────
   ok(pkg.type === "module",
      "type 是 module",
      "magpie 用 import() 加载，commonjs 会失败")
@@ -185,7 +154,6 @@ if (pkg) {
      "files 白名单非空",
      "不写就把整个仓库（含测试、截图）发到 npm")
 
-  // ── ②b npm 发布能力：显示名 ≠ npm 名，必须有发布脚本与 secret 门 ──────
   ok(typeof pkg.scripts?.["publish:npm"] === "string" && pkg.scripts["publish:npm"].length > 0,
      "package.json 有 publish:npm 脚本",
      "显示名不能直接 npm publish（含中文/大写会被 registry 拒）；发布时由脚本临时换名",
@@ -214,7 +182,6 @@ if (pkg) {
        "从脚手架复制 .github/workflows/release.yml")
   }
 
-  // ── ③ 能不能被搜到 ────────────────────────────────────────────────
   const kw = Array.isArray(pkg.keywords) ? pkg.keywords.map((k) => String(k).toLowerCase()) : []
   ok(kw.includes("opencode"), "keywords 含 opencode", "市场搜索问的是 npm `<query> opencode`")
   ok(kw.some((k) => k === "plugin" || k === "auth" || k === "provider"),
@@ -222,10 +189,8 @@ if (pkg) {
   ok(kw.some((k) => k === "magpie" || k === "magpie-plugin"),
      "keywords 含 magpie", "社区按这个收")
 
-  // ── ④ 许可 ────────────────────────────────────────────────────────
   ok(pkg.license === "MIT", "license 是 MIT", "社区默认许可", `现在是 ${pkg.license}`)
 
-  // ── ⑤ 图标：两个位置各管一块，最常漏的一条 ────────────────────────
   const icon = pkg.magpie?.icon
   if (icon) {
     ok(/^(https:\/\/|data:image\/)/i.test(icon),
@@ -246,16 +211,11 @@ if (pkg) {
        "magpie.maxConcurrency 是 1-1000 的整数", "超出范围会被忽略")
   }
 
-  // 卡片上的「承载」徽章不是 package.json 给的：magpie ≥ 0.1.1744 从插件**注册的
-  // provider 名**派生（/api/plugins 的 serves），有内置订阅迁入或注册了 2 个以上
-  // provider 才画。曾经草案里的 magpie.carries 从未随 magpie 发布过，留着它没人读。
   warn(pkg.magpie?.carries === undefined,
        "没有已作废的 magpie.carries",
        "徽章由注册的 provider 名派生（magpie ≥ 0.1.1744），这个字段宿主不读",
        "删掉 magpie.carries；想让徽章读起来清楚，改的是供应商 name")
 }
-
-// ── ⑥ LICENSE 逐字 MIT ────────────────────────────────────────────────
 
 const licPath = join(ROOT, "LICENSE")
 if (ok(existsSync(licPath), "LICENSE 文件存在", "GitHub 靠它认许可，卡片才有许可那一格")) {
@@ -267,7 +227,6 @@ if (ok(existsSync(licPath), "LICENSE 文件存在", "GitHub 靠它认许可，�
        "归属说明没有夹在 LICENSE 里",
        "夹了的话 GitHub 认不出 MIT",
        "挪到 NOTICE.md")
-  // 审计 F13：MIT 正文对但版权行仍是 `Copyright (c) 2026 YOUR NAME` —— 这条以前没人查。
   if (!TEMPLATE_MODE) {
     const placeholder = /\bYOUR NAME\b|<COPYRIGHT HOLDER>|<作者>|<OWNER>/i.test(lic)
     ok(!placeholder,
@@ -276,11 +235,6 @@ if (ok(existsSync(licPath), "LICENSE 文件存在", "GitHub 靠它认许可，�
        "把 YOUR NAME 换成真实的权利人（昵称/组织即可，别写邮箱）")
   }
 }
-
-// ── ⑦ 入口加载 + 导出形状 ────────────────────────────────────────────
-//
-// 官方原话：模块导出的**每个函数**都会被当作插件调用。
-// 所以入口文件里不许有辅助函数 —— 这条不查出来，装上去会多出一堆假供应商。
 
 const providerNames = []
 const entryFile = pkg?.main ?? (typeof pkg?.exports === "string" ? pkg.exports : pkg?.exports?.["."]?.import ?? pkg?.exports?.["."])
@@ -313,8 +267,6 @@ if (entryFile && existsSync(join(ROOT, String(entryFile)))) {
       ok(known.length > 0, `导出函数 ${name} 返回了钩子`,
          "一个都没有 = 它不是插件，只是被误导出（辅助函数要挂到 _internal 对象上）",
          `拿到的键：${keys.join(",") || "(空)"}`)
-      // 坑 36：auth.icon 与 package.json 的 magpie.icon 必须一致 —— 两处各管一块 UI，
-      // 不一致就会出现「列表是官方图标、卡片是灰方块」这种半截效果。
       if (hooks?.auth?.icon && pkg?.magpie?.icon) {
         ok(hooks.auth.icon === pkg.magpie.icon,
            "auth.icon 与 package.json 的 magpie.icon 一致（坑 36）",
@@ -322,7 +274,6 @@ if (entryFile && existsSync(join(ROOT, String(entryFile)))) {
            "把同一份 data URI 抄到两处")
       }
       if (hooks?.auth?.icon) {
-        // 审计 F13：模板占位图标是一个写着字母 A 的 SVG，只查 `data:image/` 前缀发现不了。
         const placeholderIcon = /<text[^>]*>\s*A\s*<\/text>/i.test(hooks.auth.icon)
         ok(!placeholderIcon,
            "auth.icon 不是模板占位图标（字母 A 的 SVG）",
@@ -368,35 +319,11 @@ if (entryFile && existsSync(join(ROOT, String(entryFile)))) {
   }
 }
 
-// ── ⑧ CHANGELOG 有当前版本 ───────────────────────────────────────────
-//
-// 判据是**段首标题** `## <version>`，不是正文子串。
-//
-// 旧实现写的是 `chg.includes(pkg.version)`，于是正文里任何一处上游版本号都能把它蒙过去：
-// CHANGELOG 里有一句 `magpie ≥ 0.1.1763`，字符串里含「0.1.1」，0.1.1 这一节**根本没写**
-// 门却打勾 —— 发版时 Release 正文抽出来是空的，用户看不到更新说明，而 CI 一路通过。
-//
-// 两件事必须做对，否则换个版本号又漏：
-//   ① 版本号里的 `.` 在正则里是「任意字符」，要转义（`0.1.1` 不许命中 `## 0.1x1`）；
-//   ② 版本号后面要有边界（`## 0.1.1` 不许替 `## 0.1.10` 过关）。
-
-/**
- * 版本号的字面量正则：行首（最多 3 个空格）+ 1~6 个 `#` + 空白 + 转义后的版本号 + 右边界。
- * 右边界不许再接版本号字符（数字 / 字母 / `.` `+` `-`），否则 0.1.1 会命中 0.1.10 / 0.1.1-rc.1。
- * @param {string} version
- * @returns {RegExp}
- */
 function changelogVersionPattern(version) {
   const escaped = String(version).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
   return new RegExp(`^[ \\t]{0,3}#{1,6}[ \\t]+${escaped}(?![0-9A-Za-z.+-])`, "m")
 }
 
-/**
- * CHANGELOG 里有没有 `## <version>`（标题级）这一节。
- * @param {string} text
- * @param {string} version
- * @returns {boolean}
- */
 function changelogHasVersion(text, version) {
   if (!version) return false
   return changelogVersionPattern(version).test(String(text))
@@ -410,10 +337,6 @@ if (existsSync(chgPath) && pkg?.version) {
      "发版时 Release 正文从它抽；没有就等于没写更新说明",
      `在 CHANGELOG 顶部加一节标题 \`## ${pkg.version} — YYYY-MM-DD\`；正文里出现同样的数字不算`)
 }
-
-// ── ⑨ 敏感信息 ────────────────────────────────────────────────────────
-//
-// 别人会 fork、会 PR。真 token 混进来一次就是一次泄露。
 
 const SUSPECT = [
   [/eyJhbGciOiJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]{20,}/, "看起来像真的 JWT"],
@@ -441,12 +364,6 @@ for (const target of ["index.mjs", "src", "README.md", "docs", "tests", "tools",
   }
 }
 
-// ── ⑩ usage 窗口的两条静默失败写法 ────────────────────────────────────
-//
-// 这两种写法都不会抛异常、magpie 也不报错，只是卡片悄悄变成「剩余额度未知」，
-// 或者算出一个假占比。实测踩过（magpie-magicrew-auth 0.3.18，三条账号全中）。
-// 判据与论证见 HOOKS.md 第三节「三条写错不报错的窗口规矩」。
-
 const ISO_LIKE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/
 const ISO_STRICT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/
 
@@ -461,10 +378,9 @@ for (const target of ["src", "index.mjs"]) {
     const rel = f.replace(ROOT + "\\", "").replace(ROOT + "/", "")
     const lines = text.split("\n")
 
-    // ① aside: true 的窗口不该给 amount / limit —— 给了就是假占比
     lines.forEach((line, i) => {
       if (!/\baside\s*:\s*true\b/.test(line)) return
-      if (/^\s*(\/\/|\*)/.test(line)) return // 注释里提一嘴不算
+      if (/^\s*(\/\/|\*)/.test(line)) return
       const around = lines.slice(Math.max(0, i - 6), i + 7).join("\n")
       const hit = /\b(amount|limit)\s*:/.exec(around)
       if (!hit) return
@@ -476,31 +392,21 @@ for (const target of ["src", "index.mjs"]) {
       )
     })
 
-    // ② resetsAt / runsOutAt 的字符串字面量必须是 ISO —— 否则整条窗口被跳过
     const timeRe = /\b(resetsAt|runsOutAt)\s*:\s*(["'`])([^"'`\n]{4,60})\2/g
     let m
     while ((m = timeRe.exec(text)) !== null) {
-      const val = m[3]
-      if (!/^\d{4}-/.test(val)) continue // 不是时间字面量（表达式/变量）不管
-      if (ISO_STRICT.test(val)) continue
+      const timeText = m[3]
+      if (!/^\d{4}-/.test(timeText)) continue
+      if (ISO_STRICT.test(timeText)) continue
       warn(
         false,
         `${rel}  ${m[1]} 不是 ISO 格式`,
-        `命中 "${val}" —— magpie 解析不了会把整条窗口丢掉（卡片显示「剩余额度未知」）`,
+        `命中 "${timeText}" —— magpie 解析不了会把整条窗口丢掉（卡片显示「剩余额度未知」）`,
         "厂商给的 \"2026-10-28 23:59:59\" 要先自己拆字段再 toISOString()",
       )
     }
   }
 }
-
-// ── ⑪ registry 条目与 npm 包名一致 ────────────────────────────────────
-//
-// 条目是提交给 magpie-community/plugins 的那份 JSON。它**不属于运行时** ——
-// 插件不许把条目写进 magpie 的市场缓存（plugins#399 的 review 明确要求）。
-//
-// ⚠ 要核对的是 **npm 上的包名**，不是 package.json 的 name：name 是卡片显示名
-// （中文 + English），发布时由 publish:npm 把 name 临时换成 npm 包名。
-// 所以 registry 条目的 package 跟的是 publish 脚本里的 PUBLISH_AS，不是显示名。
 
 const npmName = npmInfo?.name ?? pkg?.name
 
@@ -534,7 +440,6 @@ if (existsSync(entryJson) && pkg?.name) {
     }
     ok(entry.summary && typeof entry.summary.zh === "string" && typeof entry.summary.en === "string",
        "registry 条目有中英双语 summary")
-    // 审计 F13：summary 原来只查「是不是字符串」，模板句（One sentence: …）照样绿。
     if (!TEMPLATE_MODE) {
       const text = `${entry.summary?.zh ?? ""} ${entry.summary?.en ?? ""}`
       const templateish = /One sentence|一句话：签入|what the user gets|用户得到什么/.test(text)
@@ -551,7 +456,6 @@ if (existsSync(entryJson) && pkg?.name) {
 }
 
 {
-  // 插件不该写 magpie 的缓存目录 —— 静态查一下入口与 src 里有没有市场缓存路径
   const abs = []
   if (entryFile && existsSync(join(ROOT, String(entryFile)))) abs.push(join(ROOT, String(entryFile)))
   const srcDir = join(ROOT, "src")
@@ -567,11 +471,6 @@ if (existsSync(entryJson) && pkg?.name) {
 }
 
 {
-  // 错误码规范（ERROR-CODES.md §4）：只查**形态** —— 每个错误出口都要带 status + code、
-  // code 在词表内、404 不越界到「端点不存在」。语义（message 有没有信息量、分类对不对）
-  // 查不出，留给 CHECKLIST A 表第 17/18 条。
-  // 为什么值得单独一条断言：404 用错的代价不是「显示难看」，是宿主把这个模型搁置掉；
-  // 超时落到 502 的代价是宿主既不换号也不退避，用户干等一个永远好不了的错误。
   const rows = scanErrorCodes(ROOT)
   const bad = rows.filter((r) => !r.ok)
   ok(bad.length === 0,
@@ -581,10 +480,6 @@ if (existsSync(entryJson) && pkg?.name) {
 }
 
 {
-  // 出站 User-Agent（README「3. User-Agent 常常是硬校验」+ AGENTS 坑表第 38 条）。
-  // 为什么值得一条断言：上游网关按 `<product>/<version>` 认「第三方客户端」，回
-  // `403 TM.00000001`，文案却是「网络繁忙」—— 用户会去重试、去换号，都修不好；
-  // 而宿主给插件的请求带 `magpie/<version>`，插件不显式设 UA 就把它透传上去。
   const rows = scanUserAgents(ROOT)
   const bad = rows.filter((r) => r.level === "fail")
   const silent = rows.filter((r) => r.level === "warn")
@@ -597,8 +492,6 @@ if (existsSync(entryJson) && pkg?.name) {
        silent.length ? silent.map((r) => r.file).join("；") : "",
        "在该请求的 headers 里带官方客户端 UA；静态拼不出来的，CHECKLIST A 表人工确认")
 }
-
-// ── 输出 ──────────────────────────────────────────────────────────────
 
 const fails = results.filter((r) => r.level === "fail")
 const warns = results.filter((r) => r.level === "warn")
@@ -613,8 +506,6 @@ for (const r of results) {
 }
 console.log(`\n  通过 ${passes.length} · 警告 ${warns.length} · 失败 ${fails.length}\n`)
 
-// 这个脚本只能查「能查的那部分」。剩下两件事它看不见，但漏了照样出事 ——
-// 而且通常不报错。把出口指过去，别让「脚本绿了」被当成「能发布了」。
 console.log(`  它还看不到的（${"CHECKLIST.md"}）：`)
 console.log(`    交付前 —— A 表：钩子语义、上下文窗口实测、模型错误码用了 404 还是 401`)
 console.log(`    发版前 —— B 表：只推功能分支，PR 全绿合并后才发布；直接推 main 会把坏包分发给用户\n`)

@@ -1,18 +1,9 @@
-// tests/rate.test.mjs —— 倍率（卡片上那个 `0.38x`）的换算与 free 三分支
-//
-// 为什么要单独锁：倍率既是**显示**（模型列表里那一行），也是**Free first 路由**的输入。
-// 写错不会报错，只会让卡片上的数字和官方客户端对不上，或者让免费模型被反复派发。
-//
-// 真值来源：2026-11-09 官方桌面端的模型列表 vs `/api/phanthy_code/models` 的 pricing，
-// 逐条对表（12 条全中）。
-
 import test from "node:test"
 import assert from "node:assert/strict"
 
 const { rateOf, catalogEntries } = await import("../src/catalog.mjs")
 const { MULT_BASE } = await import("../src/models.mjs")
 
-/** 官方客户端截图里的 12 条（id → 显示的倍率） */
 const OFFICIAL = {
   "deepseek-v4.1-flash-1017": 0.1,
   "glm-5.2": 0.38,
@@ -28,7 +19,6 @@ const OFFICIAL = {
   "Phanthy-pro": 0.33,
 }
 
-/** 目录里的 input 积分（真实值） */
 const INPUT_CREDITS = {
   "deepseek-v4.1-flash-1017": 300,
   "glm-5.2": 1140,

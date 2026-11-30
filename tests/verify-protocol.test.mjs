@@ -1,9 +1,3 @@
-// tests/verify-protocol.test.mjs —— 单链验证脚本的执行级测试（离线；全部注入假 fetch）
-//
-// 算法定案后只有**一次**完整注册：
-//   installationId = base64url(sha256(accountScope))，7 字段 body + 两条签名。
-// 这里断言「实际发出去的 URL / body / 头」，以及失败分支不白烧请求。
-
 import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
@@ -96,8 +90,6 @@ test("单次完整注册：7 字段 body、三把独立密钥、installationId �
   assert.ok(headers["x-desktop-signature"])
   assert.equal(headers.authorization, `Bearer ${TOKEN}`)
 
-  // device canonical 第 2 段就是 accountScope，第 4 段是 identity 公钥；
-  // device_signature 必须能用 **device** 公钥验过（用 identity 公钥验必须失败）
   const canonical = deviceCanonical({
     accountScope: SCOPE,
     installationId: expectedId,

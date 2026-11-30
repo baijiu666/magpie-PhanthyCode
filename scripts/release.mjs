@@ -1,22 +1,4 @@
 #!/usr/bin/env node
-// release.mjs —— 只从「已经通过 PR 合进默认分支」的提交发布
-//
-// 为什么要有它：push 不是发布，未验证的 push 更不能直接变成用户手里的版本。
-// 这个脚本把第 5~6 步（npm / tag / Release）连同前置条件一起做成可执行、可预演的动作。
-// 它**不会再推默认分支**：功能分支 → PR → CI 通过 → 合并，必须在运行本脚本之前完成。
-//
-//   node scripts/release.mjs                 # 预演：列计划 + 逐项体检，什么都不改
-//   node scripts/release.mjs --yes           # 真做：tag + push tag + Release
-//   node scripts/release.mjs --yes --npm     # 再加 npm 发布（有 publish:npm 脚本就用它）
-//
-// 体检项（任一不过就退出码 1，且 --yes 也不动手）：
-//   ① package.json 有 version               ② CHANGELOG 有这一版那一段
-//   ③ 工作区干净                            ④ 当前在默认分支
-//   ⑤ HEAD 与 origin/<默认分支> 完全一致     ⑥ tag 还没被占
-//   ⑦ 远端可达                              ⑧ 合规检查 / 测试 / pack 预演全过
-//
-// 需要 GitHub token 才能建 Release：
-//   GITHUB_TOKEN / GH_TOKEN 环境变量。没有也能跑 —— 它会打印手工建 Release 的命令。
 
 import { execSync, execFileSync } from "node:child_process"
 import { readFileSync, existsSync } from "node:fs"
@@ -27,7 +9,7 @@ const argv = new Set(process.argv.slice(2))
 const DRY = !argv.has("--yes")
 const ALSO_NPM = argv.has("--npm")
 
-const C = {
+const COLORS = {
   dim: (s) => `\x1b[2m${s}\x1b[0m`,
   green: (s) => `\x1b[32m${s}\x1b[0m`,
   red: (s) => `\x1b[31m${s}\x1b[0m`,
@@ -56,10 +38,8 @@ function note(msg) {
   notes.push(msg)
 }
 
-// ── ①② 版本与 CHANGELOG ──────────────────────────────────────────────
-
 if (!existsSync(join(ROOT, "package.json"))) {
-  console.error(C.red("✗ 这里没有 package.json —— 请在插件仓库根目录跑"))
+  console.error(COLORS.red("✗ 这里没有 package.json —— 请在插件仓库根目录跑"))
   process.exit(1)
 }
 const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"))
@@ -67,7 +47,6 @@ const version = pkg.version
 const tag = `v${version}`
 if (!version) bad("package.json 里没有 version")
 
-/** 这个版本是否已经在 npm 上（本地发过、重跑 workflow 时很常见）。 */
 function npmHasVersion(name, v) {
   try {
     const out = execFileSync("npm", ["view", `${name}@${v}`, "version"], {
@@ -88,7 +67,6 @@ if (!existsSync(changelogPath)) {
   bad("没有 CHANGELOG.md —— 用户感知不到这一版改了什么（UPDATING.md 第 0 步）")
 }
 
-/** 从 CHANGELOG 里抽出某个版本那一节（到下一个 ## 为止） */
 function changelogSection(v) {
   if (!existsSync(changelogPath)) return ""
   const text = readFileSync(changelogPath, "utf8").replace(/\r\n/g, "\n")
@@ -104,10 +82,6 @@ function changelogSection(v) {
 const section = version ? changelogSection(version) : ""
 if (version && !section) bad(`CHANGELOG.md 里没有「## ${version}」那一段 —— 先写更新内容再发版`)
 
-/**
- * 去掉 `> 起因：…` 那段 —— 它写给维护者，不进 Release 正文。
- * （UPDATING 四：一条一行说的是改了什么，`> 起因` 说的是为什么。用户感知不到后者。）
- */
 function stripCause(md) {
   const out = []
   let skipping = false
@@ -117,7 +91,7 @@ function stripCause(md) {
       continue
     }
     if (skipping) {
-      if (/^>/.test(line)) continue // 引用块续行
+      if (/^>/.test(line)) continue
       skipping = false
       if (line.trim() === "") continue
     }
@@ -126,8 +100,6 @@ function stripCause(md) {
   return out.join("\n").replace(/\n{3,}/g, "\n\n").trim()
 }
 const releaseBody = stripCause(section)
-
-// ── ③④⑤ git 体检 ───────────────────────────────────────────────────
 
 let branch = ""
 let remote = ""
@@ -149,7 +121,6 @@ if (branch) {
   if (!dirty) bad("工作区有未提交的改动 —— 发布的内容必须和提交一致")
 }
 
-/** owner/repo —— 支持 ssh 与 https 两种 remote */
 function parseRepo(url) {
   const m = String(url).match(/github\.com[:/]([^/]+)\/([^/.]+?)(?:\.git)?$/)
   return m ? { owner: m[1], repo: m[2] } : null
@@ -173,8 +144,6 @@ if (gh && branch) {
   }
 }
 
-// ── ⑥ tag 是否已被占 ─────────────────────────────────────────────────
-
 let tagExistsLocal = false
 let tagExistsRemote = false
 if (gh) {
@@ -188,8 +157,6 @@ if (gh) {
   }
 }
 
-// ── ⑧ 发布前真实检查：测试不是「可选」，失败就不产生任何远端副作用 ─────
-
 const preflight = []
 const checkCommand = pkg.scripts?.["check:template"] ? "npm run check:template" : "node scripts/check.mjs"
 if (existsSync(join(ROOT, "scripts", "check.mjs"))) preflight.push(checkCommand)
@@ -202,7 +169,7 @@ preflight.push("npm pack --dry-run")
 
 if (problems.length === 0) {
   for (const cmd of preflight) {
-    console.log(C.dim(`\n发布前检查：${cmd}`))
+    console.log(COLORS.dim(`\n发布前检查：${cmd}`))
     try {
       execSync(cmd, { cwd: ROOT, stdio: "inherit" })
     } catch {
@@ -210,8 +177,6 @@ if (problems.length === 0) {
     }
   }
 }
-
-// ── 体检结果 ─────────────────────────────────────────────────────────
 
 const CHANGELOG_STEPS = [
   "第 0 步 写 CHANGELOG",
@@ -224,23 +189,21 @@ const CHANGELOG_STEPS = [
   "第 7 步 五条验证",
 ]
 
-console.log(C.bold(`\n发布预演 · ${gh ? `${gh.owner}/${gh.repo}` : "(未知仓库)"} · ${tag}\n`))
-console.log(C.dim("发布流程里这一步在做什么："))
-console.log(C.dim("  0 写 CHANGELOG → 1 bump → 2 检查 → 3 功能分支提交 → 4 PR 合并 →"))
-console.log(C.dim("  5 npm publish → 6 tag+Release → 7 五条验证"))
-console.log(C.dim(`  ${CHANGELOG_STEPS.join(" · ")}\n`))
+console.log(COLORS.bold(`\n发布预演 · ${gh ? `${gh.owner}/${gh.repo}` : "(未知仓库)"} · ${tag}\n`))
+console.log(COLORS.dim("发布流程里这一步在做什么："))
+console.log(COLORS.dim("  0 写 CHANGELOG → 1 bump → 2 检查 → 3 功能分支提交 → 4 PR 合并 →"))
+console.log(COLORS.dim("  5 npm publish → 6 tag+Release → 7 五条验证"))
+console.log(COLORS.dim(`  ${CHANGELOG_STEPS.join(" · ")}\n`))
 
 if (problems.length) {
-  console.log(C.red("✗ 体检没通过，下面这些先解决：\n"))
-  for (const p of problems) console.log(C.red(`  · ${p}`))
+  console.log(COLORS.red("✗ 体检没通过，下面这些先解决：\n"))
+  for (const p of problems) console.log(COLORS.red(`  · ${p}`))
   console.log()
   process.exit(1)
 }
 
-console.log(C.green("✓ 体检通过：版本 / CHANGELOG / 工作区 / 已合并 HEAD / 检查与测试 / tag 都没问题\n"))
-for (const n of notes) console.log(C.yellow(`  ! ${n}`))
-
-// ── 计划 ─────────────────────────────────────────────────────────────
+console.log(COLORS.green("✓ 体检通过：版本 / CHANGELOG / 工作区 / 已合并 HEAD / 检查与测试 / tag 都没问题\n"))
+for (const n of notes) console.log(COLORS.yellow(`  ! ${n}`))
 
 const plan = []
 plan.push({ what: `git tag ${tag} && git push origin ${tag}`, why: "第 6 步：只给已合并的 HEAD 打 tag；不推默认分支" })
@@ -258,18 +221,16 @@ if (ALSO_NPM) {
 }
 plan.push({ what: "五条验证", why: "第 7 步：维护状态 / npm 版本 / tarball 内容 / magpie plugin list / Release 在" })
 
-console.log(C.bold("计划：\n"))
+console.log(COLORS.bold("计划：\n"))
 for (const [i, s] of plan.entries()) {
   console.log(`  ${i + 1}. ${s.what}`)
-  console.log(C.dim(`     ${s.why}`))
+  console.log(COLORS.dim(`     ${s.why}`))
 }
 
 if (DRY) {
-  console.log(C.yellow("\n这是预演（dry-run），什么都没改。真做：node scripts/release.mjs --yes [--npm]\n"))
+  console.log(COLORS.yellow("\n这是预演（dry-run），什么都没改。真做：node scripts/release.mjs --yes [--npm]\n"))
   process.exit(0)
 }
-
-// ── 真做 ─────────────────────────────────────────────────────────────
 
 const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || ""
 console.log()
@@ -278,11 +239,11 @@ function run(cmd, label) {
   process.stdout.write(`  ${label} … `)
   try {
     sh(cmd, { stdio: "pipe" })
-    console.log(C.green("ok"))
+    console.log(COLORS.green("ok"))
     return true
   } catch (e) {
-    console.log(C.red("失败"))
-    console.log(C.dim(String(e.stderr || e.message).trim().split("\n").slice(0, 4).join("\n")))
+    console.log(COLORS.red("失败"))
+    console.log(COLORS.dim(String(e.stderr || e.message).trim().split("\n").slice(0, 4).join("\n")))
     return false
   }
 }
@@ -291,10 +252,8 @@ const tagged = run(`git tag ${tag} && git push origin ${tag}`, `tag ${tag}`)
 
 let released = false
 
-/** 这个仓库有没有 release.yml（有的话推 tag 就会自动建 Release，我们不该再建一遍） */
 const hasReleaseWorkflow = existsSync(join(ROOT, ".github", "workflows", "release.yml"))
 
-/** GET /releases/tags/<tag>，返回 html_url 或 null */
 function existingRelease() {
   if (!token) return null
   try {
@@ -314,29 +273,23 @@ function existingRelease() {
       ],
       { encoding: "utf8" },
     )
-    const j = JSON.parse(out)
-    return j?.html_url ?? null
+    const payload = JSON.parse(out)
+    return payload?.html_url ?? null
   } catch {
     return null
   }
 }
 if (token) {
-  // ⚠ 这里**故意不用 node 的 fetch**。实测（Windows + 本机证书库）node 的 https 栈打
-  //   api.github.com 会报 `fetch failed` / `UNABLE_TO_GET_ISSUER_CERT_LOCALLY`，
-  //   而系统 curl 走 schannel 正常。发布这一步失败会留下「tag 有了、Release 没有」的
-  //   半截状态，不值得赌运行时。
-  // 有 release.yml 的仓库：推 tag 就会自动建 Release，我们自己再建一遍会 422。
-  // 没 workflow 的：先查一次（可能上次手工建过 / 上次跑到一半），没有才建。
   if (hasReleaseWorkflow) {
     const url = existingRelease()
     if (url) {
-      console.log(`  Release … ${C.green("ok")}（release.yml 已建）${url}`)
+      console.log(`  Release … ${COLORS.green("ok")}（release.yml 已建）${url}`)
     } else {
-      console.log(C.yellow("  Release … 交给 release.yml（推 tag 已触发），约 1 分钟后按第 ④ 条确认"))
+      console.log(COLORS.yellow("  Release … 交给 release.yml（推 tag 已触发），约 1 分钟后按第 ④ 条确认"))
     }
     released = true
   } else if (existingRelease()) {
-    console.log(`  Release … ${C.green("ok")}（这个 tag 的 Release 已经存在，不重复建）`)
+    console.log(`  Release … ${COLORS.green("ok")}（这个 tag 的 Release 已经存在，不重复建）`)
     released = true
   } else {
     const payload = JSON.stringify({
@@ -375,41 +328,38 @@ if (token) {
         body = JSON.parse(out)
       } catch {}
       if (body?.html_url) {
-        console.log(`  Release … ${C.green("ok")} ${body.html_url}`)
+        console.log(`  Release … ${COLORS.green("ok")} ${body.html_url}`)
         released = true
       } else {
-        console.log(`  Release … ${C.red("失败")} ${body?.message || String(out).slice(0, 160)}`)
+        console.log(`  Release … ${COLORS.red("失败")} ${body?.message || String(out).slice(0, 160)}`)
       }
     } catch (e) {
       const detail = String(e.stderr || e.message).trim().slice(0, 160)
-      console.log(`  Release … ${C.red("失败")} ${detail}`)
+      console.log(`  Release … ${COLORS.red("失败")} ${detail}`)
       if (/curl/i.test(detail)) {
-        console.log(C.dim("    这台机器没有 curl？手工建：GitHub → Releases → Draft a new release"))
+        console.log(COLORS.dim("    这台机器没有 curl？手工建：GitHub → Releases → Draft a new release"))
       }
     }
   }
 } else {
-  console.log(C.yellow("  Release … 跳过（没有 GITHUB_TOKEN / GH_TOKEN）"))
-  console.log(C.dim("    手工建：GitHub → Releases → Draft a new release → 选 " + tag))
-  console.log(C.dim("    正文直接把 CHANGELOG 里 " + version + " 那一段粘过去"))
+  console.log(COLORS.yellow("  Release … 跳过（没有 GITHUB_TOKEN / GH_TOKEN）"))
+  console.log(COLORS.dim("    手工建：GitHub → Releases → Draft a new release → 选 " + tag))
+  console.log(COLORS.dim("    正文直接把 CHANGELOG 里 " + version + " 那一段粘过去"))
 }
 
 let published = null
 if (ALSO_NPM) {
   const script = pkg.scripts?.["publish:npm"] ? "npm run publish:npm" : "npm publish"
-  console.log(C.dim(`\n  ${script}（npm 登记有 1~2 分钟延迟，别在这窗口里重试）\n`))
+  console.log(COLORS.dim(`\n  ${script}（npm 登记有 1~2 分钟延迟，别在这窗口里重试）\n`))
   try {
     execSync(script, { cwd: ROOT, stdio: "inherit" })
     published = true
   } catch {
     published = false
-    console.log(C.red("  npm 发布失败"))
+    console.log(COLORS.red("  npm 发布失败"))
   }
 }
 
-// ── 第 7 步留给人看的清单 ─────────────────────────────────────────────
-
-/** npm 上的包名：显示名 ≠ 包名时藏在 publish 脚本的 PUBLISH_AS 里。 */
 function publishAsName(manifest) {
   for (const rel of ["scripts/publish-npm.mjs", "publish-npm.mjs"]) {
     const file = join(ROOT, rel)
@@ -421,7 +371,7 @@ function publishAsName(manifest) {
   return manifest.name
 }
 
-console.log(C.bold("\n第 7 步 · 五条验证（逐条跑，别只看版本号）：\n"))
+console.log(COLORS.bold("\n第 7 步 · 五条验证（逐条跑，别只看版本号）：\n"))
 const name = publishAsName(pkg)
 console.log("  ⓪ node scripts/check-maintenance.mjs      # 维护状态一致？")
 console.log(`  ① npm view ${name} version                 # 已是 ${version}？`)
@@ -433,7 +383,7 @@ console.log(`       https://api.github.com/repos/${gh.owner}/${gh.repo}/releases
 console.log(`     # 200 且 "draft": false`)
 console.log()
 console.log(
-  C.dim(
+  COLORS.dim(
     "没过这五条，不要说「已发布」。detail: 见仓库根的 UPDATING.md（五条验证）\n",
   ),
 )

@@ -1,5 +1,3 @@
-// 存储语义锁：原子写、失败保留旧值、权限与厂商时区日历。
-
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"
@@ -58,7 +56,6 @@ test("writeJson：并发写不共享临时名，最终 JSON 完整", async (t) =
   for (const result of results) {
     assert.equal(result.error, undefined)
     assert.equal(result.succeeded > 0, true)
-    // Windows 并发替换同一目标可能瞬时失败，writeJson 的契约允许返回 false
     if (process.platform !== "win32") assert.equal(result.succeeded, 30)
     assert.equal(result.pid, process.pid, "线程共享进程号，因此临时名还必须有随机部分")
   }

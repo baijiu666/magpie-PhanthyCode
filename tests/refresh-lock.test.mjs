@@ -1,8 +1,3 @@
-// tests/refresh-lock.test.mjs —— 一次性 refresh_token 的并发闸
-//
-// 全部离线；不需要网络、不需要凭据。
-// 跑法：node --test tests/refresh-lock.test.mjs
-
 import test from "node:test"
 import assert from "node:assert/strict"
 
@@ -25,7 +20,7 @@ test("同 key 并发 10 次只调用一次，所有等待者拿到同一个结�
   }
 
   const tasks = Array.from({ length: 10 }, () => lock.run("acct-1\nrefresh-a", fn))
-  await Promise.resolve() // fn 在微任务里启动，先让它跑起来
+  await Promise.resolve()
   assert.equal(calls, 1, "in-flight 合并失败：fn 被调了不止一次")
   assert.ok(tasks.every((p) => p === tasks[0]), "同一个 key 的等待者必须拿到同一个 promise")
 
@@ -47,7 +42,7 @@ test("不同 key 各自独立执行", async () => {
   const [a, b, c] = await Promise.all([
     lock.run("acct-a", make("a")),
     lock.run("acct-b", make("b")),
-    lock.run("acct-a", make("a-again")), // 与第一个同 key，应合并
+    lock.run("acct-a", make("a-again")),
   ])
   assert.deepEqual(seen.sort(), ["a", "b"])
   assert.equal(a, "a")
@@ -168,7 +163,7 @@ test("sweep() 清理过期回放；run() 也会顺手清理，避免 Map 无界�
   await lock.run("a", fn)
   await lock.run("b", fn)
   await sleep(30)
-  await lock.run("c", fn) // run 前自动 sweep 掉 a/b
+  await lock.run("c", fn)
   assert.equal(lock.size, 1, "run 的自动 sweep 应只留下刚成功的 c")
 })
 

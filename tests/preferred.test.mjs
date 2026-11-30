@@ -1,38 +1,19 @@
-// `src/preferred.mjs` 的语义锁 —— 「magpie 首选账号」只读解析。
-//
-// 这块全是「写错不报错、用户看不出」的类型：
-//   · 用 accountId / 手机号 / home 当键 → 换一次 token、改一次名，同一个人就变成两个人，
-//     邀请挂到别人名下、缓存各写一份，界面一切正常；
-//   · 把别的 provider 的行混进来 → 首选账号根本不是你选的那个；
-//   · 文件坏了就抛 → 宿主起不来 = 整个插件从列表里消失；
-//   · 把 token 带进返回值 → 展示层 / 日志顺手就打出来了。
-// 所以每一条都单独钉死。
-//
-// 全部离线：HOME / USERPROFILE 重定向到 mkdtemp（默认 configDir 的用例也走这份沙箱），
-// 不读真实 ~/.config/magpie、不发任何请求。
-
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 
-// 隔离 HOME：默认 configDir 会拼到 ~/.config/magpie，不能碰真实目录
 const sandbox = mkdtempSync(join(tmpdir(), "scaffold-preferred-"))
 process.env.HOME = sandbox
 process.env.USERPROFILE = sandbox
 
-// 动态 import：模块不存在时整个文件直接红（「失败分支先红后绿」的证据）
 const { PREFERRED_REASONS, pickPreferredRow, uidFromAuthEntry, readPreferredUid } =
   await import("../src/preferred.mjs")
 
-// ── 夹具 ────────────────────────────────────────────────────────────
-
-/** 稳定身份：真实插件写的是 fingerprint(accountScope)，形状是 12 位十六进制；这里只要像即可 */
 const UID = "9f86d081884c"
 const UID_OTHER = "2c26b46b68ff"
 
-/** 假装是凭据的字段 —— 任何一条都不许出现在返回值里（连序列化都不许含） */
 const FAKE_TOKENS = Object.freeze({
   token: "fake-token-do-not-leak",
   access: "fake-access-do-not-leak",
@@ -41,7 +22,6 @@ const FAKE_TOKENS = Object.freeze({
   authorization: "fake-authorization-do-not-leak",
 })
 
-/** magpie `logins.json` 的一行（只复用真实存在的字段） */
 function row(overrides = {}) {
   return {
     id: "row-id",
@@ -57,7 +37,6 @@ function row(overrides = {}) {
   }
 }
 
-/** magpie `plugin-auth.json` 的一条；默认把假凭据也塞进去，验证读取侧不落盘、不返回 */
 function authEntry(overrides = {}) {
   return {
     ...FAKE_TOKENS,
@@ -67,15 +46,10 @@ function authEntry(overrides = {}) {
   }
 }
 
-/** 新建一个临时配置目录（每次一个，用例间不共享状态） */
 function tempConfigDir() {
   return mkdtempSync(join(tmpdir(), "preferred-cfg-"))
 }
 
-/**
- * 写夹具文件。传字符串 = 原样写（用来造坏 JSON）；传对象/数组 = JSON.stringify。
- * 没传的那个文件不创建（用来测「文件缺失」）。
- */
 function writeConfig(dir, { logins, auth } = {}) {
   if (logins !== undefined) {
     writeFileSync(join(dir, "logins.json"), typeof logins === "string" ? logins : JSON.stringify(logins))
@@ -86,7 +60,6 @@ function writeConfig(dir, { logins, auth } = {}) {
   return dir
 }
 
-/** 一条完整的「首选账号」夹具（logins + plugin-auth 都写） */
 function fixture({ home = "phanthycode#1", logins, auth } = {}) {
   const dir = tempConfigDir()
   return writeConfig(dir, {
@@ -94,10 +67,6 @@ function fixture({ home = "phanthycode#1", logins, auth } = {}) {
     auth: auth ?? { [home]: authEntry() },
   })
 }
-
-// ═══════════════════════════════════════════════════════════════════
-// 1. 词表：reason 只从这一组值里出（不是 HTTP 错误码）
-// ═══════════════════════════════════════════════════════════════════
 
 test("PREFERRED_REASONS：固定七个值，且被冻结（调用方不必猜字符串）", () => {
   assert.deepEqual(Object.values(PREFERRED_REASONS).sort(), [
@@ -110,7 +79,6 @@ test("PREFERRED_REASONS：固定七个值，且被冻结（调用方不必猜字
     "ok",
   ])
   assert.ok(Object.isFrozen(PREFERRED_REASONS))
-  // 键名是给代码用的，值是给展示/排查用的 —— 两边都锁住
   assert.equal(PREFERRED_REASONS.ok, "ok")
   assert.equal(PREFERRED_REASONS.noLogins, "no_logins")
   assert.equal(PREFERRED_REASONS.noRow, "no_row")
@@ -119,10 +87,6 @@ test("PREFERRED_REASONS：固定七个值，且被冻结（调用方不必猜字
   assert.equal(PREFERRED_REASONS.noUid, "no_uid")
   assert.equal(PREFERRED_REASONS.badConfig, "bad_config")
 })
-
-// ═══════════════════════════════════════════════════════════════════
-// 2. pickPreferredRow：first:true → 最小正 order → 第一行
-// ═══════════════════════════════════════════════════════════════════
 
 test("pickPreferredRow：first === true 优先于 order（哪怕 order 更大）", () => {
   const rows = [
@@ -160,15 +124,11 @@ test("pickPreferredRow：order 非法 / 缺失 / 非正一律忽略，退到第�
 
 test("pickPreferredRow：只看 agent === plugin:<provider> 且 home 非空的行", () => {
   const rows = [
-    // 别的 provider 的 first:true 不算
     row({ agent: "plugin:other", home: "other#1", first: true, order: 1 }),
-    // agent 多一段（phanthycode#1）是另一个 provider，也不算
     row({ agent: "plugin:phanthycode#1", home: "phanthycode#1", first: true, order: 1 }),
-    // 本 provider 但 home 全是空白
     row({ home: "   ", first: true, order: 1 }),
     row({ home: "", order: 1 }),
     row({ home: null, order: 1 }),
-    // 真正可用的两行
     row({ home: "phanthycode#2", order: 2 }),
     row({ home: "phanthycode#3", order: 3 }),
   ]
@@ -214,14 +174,9 @@ test("pickPreferredRow：纯函数 —— 不改输入数组、不重排、不�
   assert.deepEqual(rows, snapshot, "输入数组（含行对象）必须原样")
   assert.equal(rows[0].home, "order-2", "不许原地 sort")
 
-  // 冻结数组也能跑：实现里不许出现 sort / splice / push
   const frozen = Object.freeze([...rows])
   assert.equal(pickPreferredRow(frozen, "phanthycode").home, "order-1")
 })
-
-// ═══════════════════════════════════════════════════════════════════
-// 3. uidFromAuthEntry：只认 metadata.userId
-// ═══════════════════════════════════════════════════════════════════
 
 test("uidFromAuthEntry：只从 entry.metadata.userId 取（trim 后非空才要）", () => {
   assert.equal(uidFromAuthEntry({ metadata: { userId: UID } }), UID)
@@ -230,9 +185,6 @@ test("uidFromAuthEntry：只从 entry.metadata.userId 取（trim 后非空才要
 })
 
 test("uidFromAuthEntry：metadata.userId 优先，其次顶层 uid（与 uidOf 同序）；org / accountId 不采纳", () => {
-  // ⚠ 必须认顶层 uid：本机真实 plugin-auth.json 里 0 条带 metadata.userId，
-  //   oauth 型的稳定身份就在本插件写的顶层 uid 上。只认 metadata.userId =
-  //   所有升级用户的「首选账号」静默失效。
   assert.equal(uidFromAuthEntry({ uid: UID }), UID)
   assert.equal(uidFromAuthEntry({ metadata: { userId: UID }, uid: "other" }), UID)
   assert.equal(uidFromAuthEntry({ metadata: { userId: "" }, uid: UID }), UID)
@@ -241,7 +193,6 @@ test("uidFromAuthEntry：metadata.userId 优先，其次顶层 uid（与 uidOf �
   assert.equal(uidFromAuthEntry({ metadata: null, uid: UID }), UID)
   assert.equal(uidFromAuthEntry({ metadata: [UID], uid: UID }), UID)
 
-  // 显示名 / 宿主内部字段仍然不许当身份
   assert.equal(uidFromAuthEntry({ org: UID }), "")
   assert.equal(uidFromAuthEntry({ accountId: UID }), "")
   assert.equal(uidFromAuthEntry({ org: UID, accountId: UID }), "")
@@ -268,10 +219,6 @@ test("uidFromAuthEntry：非字符串 / 非对象 / 退化输入 → 空串（�
     assert.equal(typeof v, "string")
   }
 })
-
-// ═══════════════════════════════════════════════════════════════════
-// 4. readPreferredUid：成功路径
-// ═══════════════════════════════════════════════════════════════════
 
 test("readPreferredUid：ok —— 返回 {uid, home, accountId, reason}，accountId 只做展示", () => {
   const dir = fixture({ home: "phanthycode#7" })
@@ -339,10 +286,6 @@ test("readPreferredUid：默认 configDir = ~/.config/magpie（HOME 已重定向
   assert.equal(v.accountId, "默认账号")
 })
 
-// ═══════════════════════════════════════════════════════════════════
-// 5. readPreferredUid：每个失败分支都能落到对应 reason（且不抛）
-// ═══════════════════════════════════════════════════════════════════
-
 test("readPreferredUid：no_logins —— logins.json 根本不存在", () => {
   const dir = writeConfig(tempConfigDir(), { auth: { "home#1": authEntry() } })
   const v = readPreferredUid("phanthycode", { configDir: dir })
@@ -391,11 +334,9 @@ test("readPreferredUid：no_home —— 本 provider 的行 home 全是空 / 空
 })
 
 test("readPreferredUid：no_auth_entry —— plugin-auth.json 缺失 / 没有这个 home / 条目不是对象", () => {
-  // 文件缺失
   const missing = writeConfig(tempConfigDir(), { logins: [row({ home: "home#1" })] })
   assert.equal(readPreferredUid("phanthycode", { configDir: missing }).reason, PREFERRED_REASONS.noAuthEntry)
 
-  // 有条目但 key 不是首选 home
   const absent = writeConfig(tempConfigDir(), {
     logins: [row({ home: "home#1" })],
     auth: { "home#2": authEntry() },
@@ -404,7 +345,6 @@ test("readPreferredUid：no_auth_entry —— plugin-auth.json 缺失 / 没有�
   assert.equal(absentResult.reason, PREFERRED_REASONS.noAuthEntry)
   assert.equal(absentResult.home, "home#1", "失败时也回传已解析的 home，便于排查")
 
-  // 条目是原始值 / 数组 / null
   for (const entry of ["uid", 42, null, [], true]) {
     const dir = writeConfig(tempConfigDir(), { logins: [row({ home: "home#1" })], auth: { "home#1": entry } })
     const v = readPreferredUid("phanthycode", { configDir: dir })
@@ -433,7 +373,6 @@ test("readPreferredUid：no_uid —— 条目在，但既没有 metadata.userId 
     assert.equal(v.home, "home#1")
   }
 
-  // 有顶层 uid 就是可用身份（oauth 型登录态的真实形状）
   const dir = writeConfig(tempConfigDir(), {
     logins: [row({ home: "home#1" })],
     auth: { "home#1": { uid: UID, metadata: { email: "138****8000" } } },
@@ -498,10 +437,6 @@ test("readPreferredUid：任何输入都不抛，且返回形状固定（四个�
   }
 })
 
-// ═══════════════════════════════════════════════════════════════════
-// 6. 安全面：token / access / refresh 绝不出现在返回值里
-// ═══════════════════════════════════════════════════════════════════
-
 test("readPreferredUid：成功路径不含 token / access / refresh（连序列化都不含）", () => {
   const dir = fixture({ home: "home#token" })
   const v = readPreferredUid("phanthycode", { configDir: dir })
@@ -515,19 +450,12 @@ test("readPreferredUid：成功路径不含 token / access / refresh（连序列
 
 test("readPreferredUid：失败分支同样不泄露凭据（每条 reason 都过一遍）", () => {
   const cases = [
-    // no_logins
     writeConfig(tempConfigDir(), { auth: { "home#1": authEntry() } }),
-    // bad_config（logins 坏）
     writeConfig(tempConfigDir(), { logins: "{ nope", auth: { "home#1": authEntry() } }),
-    // no_row
     writeConfig(tempConfigDir(), { logins: [row({ agent: "plugin:other" })], auth: { "home#1": authEntry() } }),
-    // no_home
     writeConfig(tempConfigDir(), { logins: [row({ home: "" })], auth: { "home#1": authEntry() } }),
-    // no_auth_entry
     writeConfig(tempConfigDir(), { logins: [row({ home: "home#1" })], auth: {} }),
-    // no_uid
     writeConfig(tempConfigDir(), { logins: [row({ home: "home#1" })], auth: { "home#1": { ...FAKE_TOKENS } } }),
-    // bad_config（auth 坏）
     writeConfig(tempConfigDir(), { logins: [row({ home: "home#1" })], auth: "{ nope" }),
   ]
 
@@ -540,7 +468,6 @@ test("readPreferredUid：失败分支同样不泄露凭据（每条 reason 都�
       assert.equal(JSON.stringify(v).includes(value), false, `序列化结果不该含 ${key} 的值`)
     }
   }
-  // 词表里除了 ok 的六个失败值都出现过（用例覆盖自证）
   assert.deepEqual([...reasons].sort(), [
     "bad_config",
     "no_auth_entry",

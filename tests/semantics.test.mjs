@@ -1,13 +1,3 @@
-// tests/semantics.test.mjs —— 锁住「形状对、语义错」的那几处
-//
-// 为什么需要它：`scripts/check.mjs` 查的是**形状**（导出了什么、字段齐不齐、许可对不对）。
-// 但真实踩过的坑几乎都在语义上，而且**都不报错**：
-//   · free 从 rate 反推 → 一整批套餐模型被标成免费，Free first 一直派到它们身上
-//   · 模型级 400 直接透传成 401 → 整个账号被停用
-//   · 流式没带 stream_options.include_usage → 额度永远不扣
-//
-// 跑法：node --test    （或 node tests/semantics.test.mjs）
-
 import test from "node:test"
 import assert from "node:assert/strict"
 
@@ -15,10 +5,7 @@ import { priceOf, isUsable } from "../src/models.mjs"
 import { ApiError, asModelError, read } from "../src/api.mjs"
 import { QuotaShapeError, toIso, usage, usageWindow } from "../src/quota.mjs"
 
-// 在测试里显式写出来：倍率系数是实测值，改了必须连测试一起改
-const MULT_BASE = 3000  // 实测：input 积分 / 3000 = 官方显示的倍率
-
-// ── free 三分支：全模板最容易错的一处 ────────────────────────────────
+const MULT_BASE = 3000
 
 test("price: input_points > 0 → 有 rate，不设 free", () => {
   const p = priceOf({ inputPoints: 100 })
@@ -35,7 +22,6 @@ test("price: input_points === 0 → free，且不给 rate", () => {
 test("price: input_points 缺失 → 未知（不猜、不谎标免费）", () => {
   assert.equal(priceOf({}).known, false)
   assert.equal(priceOf(undefined).known, false)
-  // 空串是「没填」而不是「等于 0」—— Number("") === 0 会把它误判成免费
   assert.equal(priceOf({ inputPoints: "" }).known, false)
   assert.equal(priceOf({ inputPoints: "abc" }).known, false)
 })
@@ -47,8 +33,6 @@ test("models: VIP / 生图 / embedding 不列（选中必报错）", () => {
   assert.equal(isUsable({ id: "flux-pro" }), false)
   assert.equal(isUsable({}), false)
 })
-
-// ── 错误语义：404 不是 401 ──────────────────────────────────────────
 
 test("api: 模型级错误被翻成 404（透传 4xx 会打死整个账号）", () => {
   const e = new ApiError("model not found", { status: 400 })
@@ -75,12 +59,6 @@ test("api: read 把非 JSON 也变成异常（带原文片段，否则查不出�
   await assert.rejects(() => read(res), /不是 JSON/)
 })
 
-// ── 额度窗口：写错不报错、但卡片和智能路由会坏的写法 ──────────────────
-// 机制已于 2026-10-29 按上游结论更正（issue #468，magpie v0.1.1934）：
-//   · 判断「有没有占比」只看 used，与 aside 无关；没有 used 的窗口是 text-only，路由不计入
-//   · 有 amount + limit 但没 used：≥0.1.1934 会用 amount/limit 推算，更旧的版本会丢掉
-//   · aside 窗口只上卡片，路由从不读它
-
 test("quota: 数量型没给 used → 自动按 amount/limit 算出（跨版本一致，不靠 magpie 推算）", () => {
   const w = usageWindow({ name: "积分", amount: 370, limit: 1000, unit: "积分" })
   assert.equal(w.used, 37)
@@ -102,7 +80,7 @@ test("quota: 既没有 used 也没有 amount/limit、又没声明 textOnly → �
 test("quota: text-only 窗口必须显式声明，且必须有 display", () => {
   const w = usageWindow({ name: "积分", textOnly: true, display: "1,234 剩余（上限未知）" })
   assert.equal(w.used, undefined)
-  assert.equal(w.textOnly, undefined) // 不是 magpie 的字段，不能漏进去
+  assert.equal(w.textOnly, undefined)
   assert.throws(() => usageWindow({ name: "积分", textOnly: true }), /必须有 display/)
   assert.throws(() => usageWindow({ name: "积分", textOnly: true, display: "x", used: 5 }), /不能再给/)
 })
@@ -122,7 +100,6 @@ test("quota: 所有窗口都不参与路由 → 抛（这个号在路由里等�
     () => usage({ windows: [{ name: "用量", textOnly: true, display: "1,234" }] }),
     /所有窗口都不参与路由/,
   )
-  // 只要有一条参与路由就放行
   const u = usage({ windows: [{ name: "赠送", used: 0, aside: true, display: "5,500" }, { name: "5 小时", used: 37 }] })
   assert.equal(u.windows.length, 2)
 })
@@ -138,7 +115,6 @@ test("quota: 显式 offset 让无 zone 日期得到确定 instant，负偏移也
   assert.equal(toIso(input, "time", { offset: "+08:00" }), "2026-10-28T15:59:59.000Z")
   assert.equal(toIso(input, "time", { offset: "-05:30" }), "2026-10-29T05:29:59.000Z")
   assert.equal(toIso("2026/10/28T23:59", "time", { offset: "+08:00" }), "2026-10-28T15:59:00.000Z")
-  // 不传 offset 时仍按原来的宿主本地时间解析
   assert.equal(toIso(input), new Date(2026, 9, 28, 23, 59, 59).toISOString())
 })
 

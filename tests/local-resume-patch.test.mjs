@@ -1,4 +1,3 @@
-// 本地补丁冒烟测试：不联网，只验 loopback + 「继续授权」页 + 同 profile 开窗参数。
 import assert from "node:assert/strict"
 import { startLoopback } from "../src/oauth-pkce.mjs"
 import { RESUME_PATH, RESUME_CSP, openInProfile, renderResumePage } from "../src/resume-window.mjs"
@@ -6,7 +5,6 @@ import { RESUME_PATH, RESUME_CSP, openInProfile, renderResumePage } from "../src
 const results = []
 const ok = (name) => results.push(`PASS  ${name}`)
 
-// ① 页面渲染：待授权态带按钮 + 25 秒自刷新；完成态不带按钮、不带刷新
 const pending = renderResumePage({ authorizeUrl: "https://code.phanthy.com/oauth/authorize?a=1&b=2" })
 assert.match(pending, /继续授权/)
 assert.match(pending, /href="https:\/\/code\.phanthy\.com\/oauth\/authorize\?a=1&amp;b=2"/, "href 必须转义 & ")
@@ -28,7 +26,6 @@ const preparing = renderResumePage({ authorizeUrl: "" })
 assert.match(preparing, /正在准备授权/)
 ok("无 URL 时降级为「正在准备」")
 
-// ② 真起一个 loopback，走一遍：bridge 可访问 → 错 state 不影响 → 对 state 完成
 const state = "test-state-123"
 let authUrl = ""
 const listener = await startLoopback({
@@ -56,17 +53,14 @@ assert.ok(
 )
 ok("GET /oauth/resume → 200 + 正确 CSP + 页面里带本次授权 URL")
 
-// 错误 state：400，且不结束等待
 const bad = await fetch(`${listener.redirectUri}?code=x&state=wrong`)
 assert.equal(bad.status, 400)
 ok("错 state 回调 → 400（不 settle）")
 
-// 等待中的 bridge 仍是待授权态（错误 state 的 400 不影响它）
 const stillPending = await (await fetch(listener.bridgeUri)).text()
 assert.match(stillPending, /继续授权/)
 ok("错 state 之后 bridge 仍可用（互不干扰）")
 
-// 正确回调
 const waitP = listener.wait()
 const good = await fetch(`${listener.redirectUri}?code=the-code&state=${state}`)
 assert.equal(good.status, 200)
@@ -74,7 +68,6 @@ const got = await waitP
 assert.deepEqual({ code: got.code, state: got.state }, { code: "the-code", state })
 ok("正确回调 → wait() 拿到 code/state")
 
-// 回调一落地，端口就关（与上游行为一致）：bridge 随之失效，不会一直吊着页面
 let closed = false
 try {
   await fetch(listener.bridgeUri)
@@ -86,7 +79,6 @@ ok("回调后端口关闭：bridge 不再响应（页面提示用户回 magpie�
 
 listener.close()
 
-// ③ openInProfile：参数形状 + 拒绝条件（不真的起浏览器）
 const calls = []
 const fakeSpawn = (path, args) => {
   calls.push({ path, args })
