@@ -16,7 +16,7 @@ const { saveInstallation } = await import("../src/device-key.mjs")
 const { fakeInferenceToken } = await import("./helpers/inference-token.mjs")
 const { generateEd25519KeyPair } = await import("../src/proof.mjs")
 const { installationIdFromPublicKey } = await import("../src/installation-id.mjs")
-const { USAGE_PATH, USAGE_SUMMARY_PATH, WALLET_PATH } = await import("../src/phanthy-api.mjs")
+const { USAGE_SUMMARY_PATH, WALLET_PATH } = await import("../src/phanthy-api.mjs")
 const { TOKEN_PATH } = await import("../src/oauth.mjs")
 const { REWARDS_PATH, DAILY_CLAIM_PATH } = await import("../src/activity.mjs")
 
@@ -193,14 +193,6 @@ test("usage 走 SWR：同一账号两次读额度只打一轮上游，且带 10 
     if (path === USAGE_SUMMARY_PATH) {
       return json({ schema_version: 1, plan: { name: "Pro", expires_at: "2026-11-30T15:59:59.000Z" } })
     }
-    if (path === USAGE_PATH) {
-      return json({
-        five_hour: { used_credits: 0, total_credits: 2000, remaining_credits: 2000, resets_at: "2026-11-30T15:59:59.000Z" },
-        seven_day: { used_credits: 0, total_credits: 2000, remaining_credits: 2000, resets_at: null },
-        current_plan: { used_credits: 0, total_credits: 2000, remaining_credits: 2000, resets_at: null },
-        extra_usage: { is_enabled: false, monthly_limit: null },
-      })
-    }
     if (path === WALLET_PATH) {
       return json({
         wallet: {
@@ -225,7 +217,6 @@ test("usage 走 SWR：同一账号两次读额度只打一轮上游，且带 10 
   const first = await plugin.auth.usage(getAuth, { id: "phanthycode" })
   const second = await plugin.auth.usage(getAuth, { id: "phanthycode" })
 
-  assert.equal(hitsExact(USAGE_PATH), 1, "第二次必须命中 60 秒缓存")
   assert.equal(hitsExact(USAGE_SUMMARY_PATH), 1, "套餐名同源，也只能取一次")
   assert.equal(hitsExact(WALLET_PATH), 1)
   assert.deepEqual(second, first)
@@ -239,12 +230,12 @@ test("usage 走 SWR：同一账号两次读额度只打一轮上游，且带 10 
   assert.equal(wallet.runsOut, 370)
   assert.match(wallet.display, /370 将于/, "到期提示写进 display")
 
-  for (const gone of ["临期积分", "体验版", "每日登录奖励", "5 小时", "7 天", "套餐额度"]) {
+  for (const gone of ["临期积分", "体验版", "每日登录奖励", "5 小时", "7 天", "套餐额度", "套餐", "套餐外额度"]) {
     assert.equal(first.windows.some((w) => w.name === gone), false, `「${gone}」不该是独立窗口`)
   }
-  assert.equal(first.windows.length, 2, "卡片只留两条")
+  assert.equal(first.windows.length, 1, "卡片只留积分余额一条窗口")
 
-  assert.ok(first.windows.some((w) => w.name === "套餐" && w.display.includes("Pro")), "套餐名来自 summary")
+  assert.equal(first.plan, "Pro", "套餐名来自 summary 的顶层字段")
 
   assert.equal(first.until, "2026-11-30T15:59:59.000Z")
 })
@@ -253,13 +244,12 @@ test("usage 按 uid 分账号缓存：两个账号不共用一份读数", async 
   const { hitsExact, fetchImpl } = counter((url) => {
     const path = new URL(url).pathname
     if (path === USAGE_SUMMARY_PATH) return json({ plan: { name: "Pro" } })
-    if (path === USAGE_PATH) return json({})
     return json({ wallet: { availablePoints: 10 } })
   })
   const plugin = await PhanthyCodeAuthPlugin({}, { fetch: fetchImpl })
   await plugin.auth.usage(async () => ({ type: "oauth", access: "a", uid: "acct-one" }), { id: "phanthycode" })
   await plugin.auth.usage(async () => ({ type: "oauth", access: "b", uid: "acct-two" }), { id: "phanthycode" })
-  assert.equal(hitsExact(USAGE_PATH), 2, "不同 uid 必须各自取一次（不能用可重名的 accountId 当 key）")
+  assert.equal(hitsExact(USAGE_SUMMARY_PATH), 2, "不同 uid 必须各自取一次（不能用可重名的 accountId 当 key）")
 })
 
 test("checkin 按账号单飞：并发两次的请求数与单次相同（0.1.0 起没有「自动领取」开关）", async () => {

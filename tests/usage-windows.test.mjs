@@ -7,18 +7,14 @@ import { createUsageCache } from "../src/usage-cache.mjs"
 const json = (body) =>
   new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } })
 
-test("usage 60s 刷新，钱包 2min / 套餐 10min 不重复请求", async () => {
+test("钱包 2min / 套餐 10min 缓存：各自过期才重取", async () => {
   let clock = 0
-  const calls = { usage: 0, wallet: 0, summary: 0 }
+  const calls = { wallet: 0, summary: 0 }
   const fetchImpl = async (url) => {
     const pathname = new URL(String(url)).pathname
     if (pathname === "/api/oauth/usage/summary") {
       calls.summary += 1
       return json({ plan: { name: "体验版", expires_at: "2026-12-08T12:34:16.243Z" } })
-    }
-    if (pathname === "/api/oauth/usage") {
-      calls.usage += 1
-      return json({ current_plan: { total_credits: 100, used_credits: 10 }, extra_usage: { is_enabled: false } })
     }
     if (pathname === "/api/work/rewards") {
       calls.wallet += 1
@@ -40,11 +36,20 @@ test("usage 60s 刷新，钱包 2min / 套餐 10min 不重复请求", async () =
   const opts = { auth: { access: "access-test" }, fetchImpl, key: "acct", walletCache, summaryCache }
 
   const first = await buildUsageReport(opts)
-  assert.ok(Array.isArray(first.windows) && first.windows.length > 0)
-  assert.deepEqual(calls, { usage: 1, wallet: 1, summary: 1 })
+  assert.equal(first.plan, "体验版")
+  assert.equal(first.until, "2026-12-08T12:34:16.243Z")
+  assert.equal(first.windows.length, 1)
+  assert.equal(first.windows[0].name, "积分余额")
+  assert.equal(first.windows[0].used, 10)
+  assert.deepEqual(calls, { wallet: 1, summary: 1 })
 
   clock = 61_000
   const second = await buildUsageReport(opts)
   assert.ok(Array.isArray(second.windows) && second.windows.length > 0)
-  assert.deepEqual(calls, { usage: 2, wallet: 1, summary: 1 }, "钱包/套餐仍在缓存里")
+  assert.deepEqual(calls, { wallet: 1, summary: 1 }, "61 秒时钱包与套餐都还在缓存里")
+
+  clock = 121_000
+  const third = await buildUsageReport(opts)
+  assert.ok(Array.isArray(third.windows) && third.windows.length > 0)
+  assert.deepEqual(calls, { wallet: 2, summary: 1 }, "钱包 2 分钟过期重取，套餐 10 分钟仍在缓存里")
 })
