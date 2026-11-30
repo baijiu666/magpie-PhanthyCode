@@ -32,23 +32,13 @@ import {
   v1Canonical,
 } from "./proof.mjs"
 import { devicePrivateKey, identityPrivateKey } from "./device-key.mjs"
+import { OFFICIAL_APP_VERSION } from "./http.mjs"
 
 /** 注册端点（云端路径，参与 v1 签名，不能写成本地路径） */
 export const REGISTER_PATH = "/api/oauth/desktop-installations/register"
 
 /** edition 取值：`xo()` 在 phanthy_work 产品下返回这个字面量 */
 export const EDITION = "phanthy_work"
-
-/**
- * `body.version` —— **官方客户端的版本号**，不是插件的版本号。
- *
- * 2026-11-12 的桌面端是 `2.51.0`（`PhanthyWork.exe` 文件版本 / `Mo()` 的
- * `return "2.51.0"`）；旧值 `2.48.0` 已落后两个小版本，服务端会把「版本对不上」
- * 的客户端当异常，风控会记账。
- * ⚠ 改它等于冒充另一个客户端版本：官方发新版要跟着改，但**不要**把它和
- *   `package.json.version` 绑在一起 —— 插件版本是 0.2.x，两者互不代表。
- */
-export const PLUGIN_VERSION = "2.51.0"
 
 /** 幂等键格式：`register:<installationId>`，且它本身参与签名 */
 export function idempotencyKeyFor(installationId) {
@@ -152,7 +142,7 @@ export function registrationBody({
   inferencePublicKey,
   edition = EDITION,
   platform = platformName(),
-  version = PLUGIN_VERSION,
+  version = OFFICIAL_APP_VERSION,
 } = {}) {
   for (const [name, value] of Object.entries({ publicKey, devicePublicKey, deviceSignature, inferencePublicKey })) {
     if (typeof value !== "string" || value.trim() === "") {

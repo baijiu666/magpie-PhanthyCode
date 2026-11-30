@@ -673,17 +673,23 @@ return {
 变不回来。用户看到的是三行 `iam::01a1642a…:user:hw0615…`，只会以为「插件显示乱码」。
 
 ```js
-import { resolveAccount } from "./src/account-name.mjs"
+import { looksLikeIdentifier } from "./src/account-name.mjs"
 
-// 登录成功：名字给人看，身份给宿主去重
-const { phone, name, urn } = await readWhoSignedIn(cred)   // 你的接口
-return { type: "success", refresh, access, expires, ...resolveAccount({ phone, name, urn }) }
+// 登录成功：名字给人看，身份给宿主去重。
+// 厂商的 display_name / email 通常已经打好码，原样用；原始号码自己打成 138****8000。
+const { name, urn } = await readWhoSignedIn(cred)   // 你的接口
+const accountId = name && !looksLikeIdentifier(name) ? name : ""
+return {
+  type: "success", refresh, access, expires,
+  ...(accountId ? { accountId } : {}),
+  ...(urn ? { uid: urn } : {}),
+}
 // → { accountId: "138****8000", uid: "iam::01a1642ad2ae7f93bf6387ad2fc5f09e:user:hw061571365626786" }
 ```
 
 三条判据：
 
-1. 手机号一律**打码**（`maskPhone`：`0086-…` / `+86 …` / 裸号 / 已打码的值都认）。
+1. 手机号一律**打码**：厂商已打码的（`+86 138****8000`）原样用，原始号码自己打成 `138****8000`；短号（去掉国家码后不足 11 位）**不显示**，回退到昵称 / 邮箱。
 2. 像内部 ID 的值**不当名字**（`looksLikeIdentifier`：含 `::`、`urn:`、uuid、裸 hash、`hw…`）。
    名字全取不到就**不给 `accountId`**，让宿主回退供应商名 —— **绝不拿 URN 顶上**。
 3. **老记录要能改**：续期时把 `accountId` 重新算一遍，并在 `refresh` 的返回值里带上；

@@ -67,7 +67,7 @@ import {
 import { looksLikeIdentifier } from "./src/account-name.mjs"
 import { accountScopeOf, fingerprint, metadataWithIdentity, uidOf } from "./src/credential.mjs"
 import { ensureInstallation, readInstallation, saveInstallation } from "./src/device-key.mjs"
-import { ensureInstallationReady, isInstallationReady } from "./src/production-auth.mjs"
+import { ensureInstallationReady, isInstallationReady, refreshInferenceToken } from "./src/production-auth.mjs"
 import { launchIsolatedLogin } from "./src/isolated-login.mjs"
 import { detectLocalLogin, readImportedAccess, summarizeDetection } from "./src/local-import.mjs"
 import {
@@ -84,7 +84,6 @@ import {
   buildInviteLoginUrl,
   createInviteStore,
   fetchReferralState,
-  resolveInvite,
 } from "./src/invite.mjs"
 import { readPreferredUid } from "./src/preferred.mjs"
 import { fetchReferralCode, fetchReferralMe, isDeviceRegistered } from "./src/referrals.mjs"
@@ -1034,31 +1033,25 @@ export const PhanthyCodeAuthPlugin = async (_ctx = {}, _options = {}) => {
 
             let res = await send()
 
-            // 官方桥的 403 兜底（PROTOCOL-INFERENCE.md §七，对应 sidecar 的 `bd3` 尾部循环）：
-            //
-            //   官方：`for (let i = 0; i < Ad3 && Z.status === 403; i++) { if (!await Ld3(Z)) break;
-            //          await R$7(...); await Z.body?.cancel(); Z = await J() }`
-            //   · `Ld3` 只读前 64 KiB、2 秒超时，判断 `error.code === "request_not_authorized"`
-            //   · `Ad3 = 2`（最多重试 2 次）
-            //   · 官方 `R$7` 本身只换 OAuth；推理令牌靠「桥通知客户端重新走 activities/summary」，
-            //     由 `lK9` 在响应里捕获（`Z44` → `Ip3`）。插件既是客户端又是桥，所以这里
-            //     **直接重新签发推理令牌**，等价于官方那条「通知→重签」回路。
-            //
-            // 没有这条兜底，令牌一过期（实测寿命约 3 分钟）用户就会看到
-            // 「当前请求不可用」，而插件侧完全看不出该换票（真机四问暴露）。
+            // 官方桥的 403 兜底（PROTOCOL-INFERENCE.md §七）：只认
+            // `error.code === "request_not_authorized"`，最多重试 2 次，每次换一张新令牌。
+            // 换票必须**真的换到新票**：本地看未过期但服务端不认时，重新读旧记录会拿到
+            // 同一张票，重签一次仍然是 403。这里只换推理令牌，不重跑设备注册。
             const MAX_INFERENCE_RETRIES = 2
+            let currentToken = inferenceToken
             for (let attempt = 0; attempt < MAX_INFERENCE_RETRIES; attempt += 1) {
               if (res.status !== 403 || callerSignal?.aborted) break
               const peek = await readPrefix(res.clone(), 65_536)
               if (!/request_not_authorized/.test(peek)) break
 
-              const renewed = await ensureInstallationReady({
+              const renewed = await refreshInferenceToken({
                 account,
                 auth: fresh,
                 fetchImpl,
               })
               const nextToken = String(renewed?.inferenceToken ?? "").trim()
-              if (!nextToken) break
+              if (!nextToken || nextToken === currentToken) break
+              currentToken = nextToken
 
               // 换票后必须**按新的票重签**：canonical 第 8 段是 b64url(sha256(token))。
               const retryTimestamp = timestampNow()

@@ -454,17 +454,14 @@ export function createInviteSourceStore(prefix = DEFAULT_PREFIX) {
    * 它会一直占着「最新账号」这一格，每次登录都拿一张死码去换 state ——
    * 邀请永远不生效，而且没有任何报错。
    *
-   * @returns {boolean} 真的删掉了才返回 true
+   * @returns {boolean} `removeJson` 的结果；文件不存在也算成功
    */
   function dropCode(uid) {
     const key = textOf(uid)
     if (!key) return false
     const file = codeFile(key)
     if (!file) return false
-    // 「真的删掉了才 true」：removeJson 对不存在的文件也返回成功，先读一次再删。
-    if (readJson(file, null) === null) return false
-    removeJson(file)
-    return true
+    return removeJson(file)
   }
 
   // ── 每账号的码 ────────────────────────────────────────────────────
@@ -500,9 +497,10 @@ export function createInviteSourceStore(prefix = DEFAULT_PREFIX) {
    *
    * `shareUrl` 只做交叉校验：同 origin 且 code 一致才采用（结果仍是规范化形态），
    * 其余（跨 origin、非 https、code 对不上）直接丢弃、改用 code 派生 ——
-   * 所以文件里**不可能**出现外部 URL。
+   * 所以文件里不可能出现外部 URL。
    *
    * @returns {{uid: string, code: string, shareUrl: string, slot: number|null, at: number} | null}
+   *   码不可用或写盘失败时返回 null
    */
   function saveCode({ uid, code, shareUrl, slot, at } = {}) {
     const key = textOf(uid)
@@ -521,7 +519,7 @@ export function createInviteSourceStore(prefix = DEFAULT_PREFIX) {
     const entry = { uid: key, code: parsed.code, shareUrl: share, slot: slotOf(slot), at: timeOf(at) }
     const file = codeFile(key)
     if (!file) return null
-    writeJson(file, entry)
+    if (!writeJson(file, entry)) return null
     return entry
   }
 

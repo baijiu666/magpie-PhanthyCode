@@ -1,8 +1,6 @@
-// 受控浏览器登录：候选排序、pickCookie、等文件。真启动浏览器不在单测里跑。
+// 受控浏览器发现：候选排序、注册表兜底、默认缓存的边界。真启动浏览器不在单测里跑。
 import test from "node:test"
 import assert from "node:assert/strict"
-import { mkdtempSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 const {
@@ -10,8 +8,6 @@ const {
   findBrowser,
   registryAppPath,
   resetBrowserCache,
-  selectCookies,
-  waitForFile,
   _internal,
 } = await import("../src/browser-login.mjs")
 
@@ -145,27 +141,4 @@ test("自定义 exists / lookup / env / platform 的调用必须绕过缓存（�
   })
   assert.equal(custom?.name, "Chrome", "注入的 exists 必须真的被用上")
   assert.equal(_internal.hasDefaultBrowserCache(), false, "带参数的调用不许写默认缓存")
-})
-
-test("selectCookies 只取需要的名字，忽略空值，拼成 Cookie header", () => {
-  const cookies = [
-    { name: "sid", value: "abc" },
-    { name: "uid", value: "42" },
-    { name: "other", value: "no" },
-    { name: "empty", value: "" },
-  ]
-  assert.deepEqual(selectCookies(cookies, ["sid", "uid", "empty"]), {
-    header: "sid=abc; uid=42",
-    found: { sid: "abc", uid: "42" },
-  })
-  assert.deepEqual(selectCookies(null, ["sid"]), { header: "", found: {} })
-})
-
-test("waitForFile：文件出现返回 true，超时返回 false", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "magpie-browser-"))
-  const file = join(dir, "ready")
-  const pending = waitForFile(file, 500, 20)
-  setTimeout(() => writeFileSync(file, "1"), 50)
-  assert.equal(await pending, true)
-  assert.equal(await waitForFile(join(dir, "missing"), 30, 10), false)
 })

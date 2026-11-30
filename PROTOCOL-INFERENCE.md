@@ -294,7 +294,8 @@ node scripts/probe-endpoints.mjs all
    新增了 `daily_login` 奖励」判 `done`（与 `dailyLoginGranted` 的口径一致），否则用户看到
    `claimed` 但积分没变。
 2. **静态兜底模型 id 大小写**：静态表是 `phanthy-fast`（小写，`src/context.mjs`），真实目录是
-   `Phanthy-fast`（大写）。未登录时选的模型在登录后 id 对不上，需要在 `assignSlugs` 或静态表里统一。
+   `Phanthy-fast`（大写）。未登录时选的模型在登录后 id 对不上，需要在静态表或目录映射里统一
+   （目录侧只按上游 id 输出，见 `src/catalog.mjs` 的 `catalogEntries`）。
 
 ### 9.7 抓包现场清理（已完成）
 

@@ -624,5 +624,6 @@ test("dropCode：分享页 404 判死后删码，自动源退回上一个有码�
   const v = s.resolve({ preferFirst: false })
   assert.equal(v.uid, "old")
   assert.equal(v.code, CODE_A)
-  assert.equal(s.dropCode("new"), false, "重复删不许抛")
+  assert.doesNotThrow(() => s.dropCode("new"), "重复删不许抛")
+  assert.equal(s.resolve({ preferFirst: false }).uid, "old", "死码不许复活")
 })

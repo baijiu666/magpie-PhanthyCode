@@ -13,7 +13,6 @@ import {
   DeviceContractPending,
   accountScopeFromProfile,
   EDITION,
-  PLUGIN_VERSION,
   REGISTER_PATH,
   buildRegistrationRequest,
   idempotencyKeyFor,
@@ -21,6 +20,7 @@ import {
   platformName,
   registrationBody,
 } from "../src/registration.mjs"
+import { OFFICIAL_APP_VERSION } from "../src/http.mjs"
 import {
   generateEd25519KeyPair,
   importPublicKey,
@@ -110,10 +110,10 @@ test("请求体字段顺序与官方客户端注入顺序一致", () => {
 })
 
 test("body.version 是**官方客户端**版本号 2.51.0（不是插件版本）", () => {
-  assert.equal(PLUGIN_VERSION, "2.51.0")
+  assert.equal(OFFICIAL_APP_VERSION, "2.51.0")
   assert.equal(registrationBody({ publicKey: "P", devicePublicKey: "D", deviceSignature: "S", inferencePublicKey: "I" }).version, "2.51.0")
   // 插件自己的版本在 package.json，两者互不代表；这里只防「有人把它改回 0.1.0」
-  assert.notEqual(PLUGIN_VERSION, "0.1.0")
+  assert.notEqual(OFFICIAL_APP_VERSION, "0.1.0")
 })
 
 test("platform 映射三档", () => {

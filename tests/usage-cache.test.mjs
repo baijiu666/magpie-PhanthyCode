@@ -1,11 +1,11 @@
-// tests/usage-cache.test.mjs —— 额度读取缓存 + 耗尽闸
+// tests/usage-cache.test.mjs —— 额度读取缓存
 //
 // 全部离线：compute 是注入的假函数，时间也是注入的。
 
 import test from "node:test"
 import assert from "node:assert/strict"
 
-import { createUsageCache, exhausted, publicUsage } from "../src/usage-cache.mjs"
+import { createUsageCache } from "../src/usage-cache.mjs"
 
 function deferred() {
   let resolve
@@ -287,31 +287,12 @@ test("readSWR 失败值不能冒充 stale，异常后 pending 清零", async () 
   assert.equal(cache.pending, 0)
 })
 
-test("publicUsage 只去掉顶层下划线字段", () => {
-  const value = { windows: [{ _internal: 1, used: 2 }], _quota: { known: true }, plan: "Pro" }
-  assert.deepEqual(publicUsage(value), { windows: [{ _internal: 1, used: 2 }], plan: "Pro" })
-  assert.equal(publicUsage(null), null)
-  assert.deepEqual(publicUsage([1]), [1])
-})
-
-test("exhausted 只在有窗口、有余额读数且余额 ≤ lead 时为 true", () => {
-  assert.equal(exhausted(null), false)
-  assert.equal(exhausted({ error: "x", windows: [{}], balance: 0 }), false)
-  assert.equal(exhausted({ windows: [], balance: 0 }), false)
-  assert.equal(exhausted({ windows: [{}] }), false, "没有余额字段时放行")
-  assert.equal(exhausted({ windows: [{}], balance: "12" }), false)
-  assert.equal(exhausted({ windows: [{}], balance: "0" }), true)
-  assert.equal(exhausted({ windows: [{}], balance: "0.5" }, { leadPoints: 1 }), true)
-  assert.equal(exhausted({ windows: [{}], balance: 2 }, { leadPoints: 1 }), false)
-})
-
-test("参数校验：空 key / 非法 TTL / 非法 leadPoints 都抛", () => {
+test("参数校验：空 key / 非法 TTL 都抛", () => {
   assert.throws(() => createUsageCache({ ttlMs: -1 }), TypeError)
   assert.throws(() => createUsageCache({ failTtlMs: Infinity }), TypeError)
   const cache = createUsageCache()
   assert.throws(() => cache.read("", async () => 1), TypeError)
   assert.throws(() => cache.read("k", null), TypeError)
-  assert.throws(() => exhausted({ windows: [{}], balance: 0 }, { leadPoints: -1 }), TypeError)
 })
 
 test("并发失败时所有等待者收到同一个错误，且 pending 清空", async () => {

@@ -334,6 +334,27 @@ export async function ensureInstallationReady({ account, auth, fetchImpl, now = 
   }
 }
 
+/**
+ * 只重新签发推理令牌，不重跑设备注册。
+ *
+ * 用于服务端回 403 `request_not_authorized`：本地看令牌还没过期，但服务端已经
+ * 不认它。此时注册本身没有变化，强制换票即可，不要重跑整条注册链。
+ */
+export async function refreshInferenceToken({ account, auth, fetchImpl, now = Date.now } = {}) {
+  if (typeof account !== "string" || account.trim() === "") {
+    throw new ApiError("缺少账号指纹，无法换推理令牌", { status: 400, code: "invalid_request" })
+  }
+  const key = String(account)
+  const { record } = ensureInstallation({ account: key, now })
+  const { token, serverTime } = await requestInferenceToken({ auth, account: key, fetchImpl, now })
+  return saveInstallation(key, {
+    ...record,
+    inferenceToken: token,
+    inferenceTokenAt: now(),
+    inferenceTokenServerTime: serverTime ?? "",
+  })
+}
+
 /** 单独包一层，让「缺 account.uuid」的报错带上契约说明（错误码仍走词表） */
 function accountScopeFromProfileLazy(profile) {
   const scope = profile?.account?.uuid
