@@ -278,7 +278,7 @@ if (entryFile && existsSync(join(ROOT, String(entryFile)))) {
         ok(!placeholderIcon,
            "auth.icon 不是模板占位图标（字母 A 的 SVG）",
            "真图标要从客户端安装包的 RT_ICON 提：node scripts/app-icon.mjs <installer.exe>",
-           "见 AGENTS 坑 36")
+           "见 HOOKS.md 九、图标与并发")
       }
       if (typeof hooks.config === "function") {
         const cfg = {}
@@ -426,7 +426,7 @@ if (existsSync(entryJson) && pkg?.name) {
     } else {
       ok(entry.package === npmName,
          "registry 条目的 package 与 npm 包名一致",
-         "不一致会让市场认错包（UPDATING.md「包名与卡片标题不同怎么办」）",
+         "不一致会让市场认错包",
          `条目写 ${entry.package}，npm 包名是 ${npmName}`)
     }
     ok(typeof entry.name === "string" && entry.name.length > 0,
@@ -490,7 +490,7 @@ if (existsSync(entryJson) && pkg?.name) {
   warn(silent.length === 0,
        "每个打上游的文件都显式带了 User-Agent（不显式 = 透传 magpie/<version>）",
        silent.length ? silent.map((r) => r.file).join("；") : "",
-       "在该请求的 headers 里带官方客户端 UA；静态拼不出来的，CHECKLIST A 表人工确认")
+       "在该请求的 headers 里带官方客户端 UA；静态拼不出来的，人工确认一次")
 }
 
 const fails = results.filter((r) => r.level === "fail")
@@ -505,8 +505,4 @@ for (const r of results) {
   if (r.level !== "pass" && r.fix) console.log(`      → ${r.fix}`)
 }
 console.log(`\n  通过 ${passes.length} · 警告 ${warns.length} · 失败 ${fails.length}\n`)
-
-console.log(`  它还看不到的（${"CHECKLIST.md"}）：`)
-console.log(`    交付前 —— A 表：钩子语义、上下文窗口实测、模型错误码用了 404 还是 401`)
-console.log(`    发版前 —— B 表：只推功能分支，PR 全绿合并后才发布；直接推 main 会把坏包分发给用户\n`)
 process.exit(fails.length ? 1 : 0)

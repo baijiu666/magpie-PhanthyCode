@@ -1,7 +1,7 @@
 # 官方指导文件引用索引
 
-> **本仓库是 `usemagpie.ai/docs/plugins` 与 `yetone/magpie` 的衍生说明书。**
-> 官方原文的版权归 yetone，以 MIT 许可发布；本仓库引用其结论，并在每条后面补上「官方没写的后果」。
+> **本文是 `usemagpie.ai/docs/plugins` 与 `yetone/magpie` 的引用索引。**
+> 官方原文的版权归 yetone，以 MIT 许可发布；本文引用其结论，并在每条后面补上「官方没写的后果」。
 >
 > - 官方文档（中文）：<https://usemagpie.ai/docs/zh/plugins>
 > - 官方文档（英文）：<https://usemagpie.ai/docs/plugins>
@@ -36,8 +36,8 @@
 
 | # | 官方锚点 | 官方讲什么 | 本仓库对应 | 增量 |
 |---|---|---|---|---|
-| 1 | [`#quick` 五分钟写一个插件](https://usemagpie.ai/docs/zh/plugins#quick) | Acme 完整示例：package.json + index.mjs（config / auth / provider / usage / checkin） | [README「怎么用」](./README.md)、[index.mjs](./index.mjs) | **补充**：官方示例只有 1 个插件函数、6 个钩子里的 4 个；本模板九项齐全，含 `chat.headers` |
-| 2 | [`#run` magpie 如何运行插件](https://usemagpie.ai/docs/zh/plugins#run) | Bun 宿主、一进程多插件、stdin/stdout JSON、安装与重启、代理、更新 | [HOOKS 一](./HOOKS.md)、[AGENTS 坑 18](./AGENTS.md) | **补充**：宿主是同一个进程跑所有账号 → 模块级变量会串号（坑 16） |
+| 1 | [`#quick` 五分钟写一个插件](https://usemagpie.ai/docs/zh/plugins#quick) | Acme 完整示例：package.json + index.mjs（config / auth / provider / usage / checkin） | [README「怎么用」](./README.md)、[index.mjs](./index.mjs) | **补充**：官方示例只有 1 个插件函数、6 个钩子里的 4 个；本插件九项齐全，含 `chat.headers` |
+| 2 | [`#run` magpie 如何运行插件](https://usemagpie.ai/docs/zh/plugins#run) | Bun 宿主、一进程多插件、stdin/stdout JSON、安装与重启、代理、更新 | [HOOKS 一](./HOOKS.md) | **补充**：宿主是同一个进程跑所有账号 → 模块级变量会串号 |
 | 3 | [`#package` 包的结构](https://usemagpie.ai/docs/zh/plugins#package) | 入口查找顺序、模块导出规则（每个导出函数都会被当插件）、`magpie.icon` / `maxConcurrency` | [README](./README.md) 的「安装」段、[check.mjs](./scripts/check.mjs) | **补充**：`_internal` 对象导出不会被当插件；`check.mjs` 会逐项验 |
 
 ### 2. 供应商与模型
@@ -53,15 +53,15 @@
 
 | # | 官方锚点 | 官方讲什么 | 本仓库对应 | 增量 |
 |---|---|---|---|---|
-| 8 | [`#signin` 登录](https://usemagpie.ai/docs/zh/plugins#signin) | api / oauth 两种方式、`authorize` 返回形状、`prompts`、账号与 `inScope`、`client.auth.set` | [HOOKS 二～五](./HOOKS.md)、[MULTI-PROVIDER](./MULTI-PROVIDER.md) | **补充**：`authorize()` 必须立刻返回，网络请求挪到 `loader`（铁律 2） |
-| 9 | [`#renew` 续期登录](https://usemagpie.ai/docs/zh/plugins#renew) | `auth.refresh`、`refreshLead`、串行化、合并保存、`signIn: "expired"` | [HOOKS 六](./HOOKS.md) | **补充**：`refresh` 返回的是**合并**结果（铁律 3）—— 只给新字段会覆盖旧的 |
+| 8 | [`#signin` 登录](https://usemagpie.ai/docs/zh/plugins#signin) | api / oauth 两种方式、`authorize` 返回形状、`prompts`、账号与 `inScope`、`client.auth.set` | [HOOKS 二～五](./HOOKS.md) | **补充**：`authorize()` 必须立刻返回，网络请求挪到 `loader` |
+| 9 | [`#renew` 续期登录](https://usemagpie.ai/docs/zh/plugins#renew) | `auth.refresh`、`refreshLead`、串行化、合并保存、`signIn: "expired"` | [HOOKS 六](./HOOKS.md) | **补充**：`refresh` 返回的是**合并**结果 —— 只给新字段会覆盖旧的 |
 
 ### 4. 请求与错误
 
 | # | 官方锚点 | 官方讲什么 | 本仓库对应 | 增量 |
 |---|---|---|---|---|
-| 10 | [`#requests` 请求](https://usemagpie.ai/docs/zh/plugins#requests) | loader 返回什么、请求头顺序、`fetch` 拿到的 `init`、流式转发 | [HOOKS 七～八](./HOOKS.md)、[PROTOCOL-INFERENCE.md](./PROTOCOL-INFERENCE.md) | **补充**：不要在 `fetch` 里读流（常见坑 5）；流式要补 `include_usage` |
-| 11 | [`#signin-state` 登录状态](https://usemagpie.ai/docs/zh/plugins#signin-state) | 401 默认打标记、`X-Magpie-Sign-In` 三个值、`signIn: "expired"` | [HOOKS 十](./HOOKS.md) | **补充**：模型级错误返回 **404** 不是 401 —— 401 会打死整个账号（常见坑 2） |
+| 10 | [`#requests` 请求](https://usemagpie.ai/docs/zh/plugins#requests) | loader 返回什么、请求头顺序、`fetch` 拿到的 `init`、流式转发 | [HOOKS 七～八](./HOOKS.md)、[PROTOCOL-INFERENCE.md](./PROTOCOL-INFERENCE.md) | **补充**：不要在 `fetch` 里读流；流式要补 `include_usage` |
+| 11 | [`#signin-state` 登录状态](https://usemagpie.ai/docs/zh/plugins#signin-state) | 401 默认打标记、`X-Magpie-Sign-In` 三个值、`signIn: "expired"` | [HOOKS 十](./HOOKS.md) | **补充**：模型级错误返回 **404** 不是 401 —— 401 会打死整个账号 |
 
 ### 5. 用量与签到
 
@@ -74,15 +74,15 @@
 
 | # | 官方锚点 | 官方讲什么 | 本仓库对应 | 增量 |
 |---|---|---|---|---|
-| 14 | [`#input` 插件能拿到什么](https://usemagpie.ai/docs/zh/plugins#input) | `client.auth.set` / `.remove`、`client.app.log`、`client.config.get`，其余返回 `undefined` | [HOOKS 五](./HOOKS.md)、[src/store.mjs](./src/store.mjs) | **补充**：按账号落盘的文件名规则（坑 16） |
-| 15 | [`#ids` 供应商的 id](https://usemagpie.ai/docs/zh/plugins#ids) | 内置订阅的 id 表、`<id>-plugin` 的接管规则 | [MULTI-PROVIDER](./MULTI-PROVIDER.md) | **补充**：一个包两个供应商时，`auth` 里不能存站点字段（五条铁律） |
+| 14 | [`#input` 插件能拿到什么](https://usemagpie.ai/docs/zh/plugins#input) | `client.auth.set` / `.remove`、`client.app.log`、`client.config.get`，其余返回 `undefined` | [HOOKS 五](./HOOKS.md)、[src/store.mjs](./src/store.mjs) | **补充**：按账号落盘的文件名规则 |
+| 15 | [`#ids` 供应商的 id](https://usemagpie.ai/docs/zh/plugins#ids) | 内置订阅的 id 表、`<id>-plugin` 的接管规则 | [HOOKS 一](./HOOKS.md) | **补充**：一个包两个供应商时，`auth` 里不能存站点字段 |
 
 ### 7. 测试与发布
 
 | # | 官方锚点 | 官方讲什么 | 本仓库对应 | 增量 |
 |---|---|---|---|---|
-| 16 | [`#test` 测试](https://usemagpie.ai/docs/zh/plugins#test) | 沙箱 HOME 的一套命令：`m plugin add` / `plugin` / `login` / `provider test` / `quota` / `logout`；`bun test`；`_internal`；`bun scripts/check.mjs`；`scripts/try.sh` | [CHECKLIST A](./CHECKLIST.md)、[tests/semantics.test.mjs](./tests/semantics.test.mjs) | **补充**：check.mjs 里「发布合规」那一层（许可逐字 MIT、registry-entry 一致、icon 大小、无真 JWT、无硬编码本机路径）—— 官方和社区脚本都不查 |
-| 17 | [`#publish` 发布与上架](https://usemagpie.ai/docs/zh/plugins#publish) | npm 包名 / keywords / README / `registry.json` 推荐位 / `MAGPIE_PLUGIN_MARKET` / GitHub topic `magpie-plugin` / 社区仓库命名 | [UPDATING](./UPDATING.md)、[README-TEMPLATE](./README-TEMPLATE.md) | **补充**：只能推功能分支，PR 全绿合并后才发布；同版本重打包会命中 bun 缓存 |
+| 16 | [`#test` 测试](https://usemagpie.ai/docs/zh/plugins#test) | 沙箱 HOME 的一套命令：`m plugin add` / `plugin` / `login` / `provider test` / `quota` / `logout`；`bun test`；`_internal`；`bun scripts/check.mjs`；`scripts/try.sh` | [tests/semantics.test.mjs](./tests/semantics.test.mjs)、[scripts/check.mjs](./scripts/check.mjs) | **补充**：check.mjs 里「发布合规」那一层（许可逐字 MIT、registry-entry 一致、icon 大小、无真 JWT、无硬编码本机路径）—— 官方和社区脚本都不查 |
+| 17 | [`#publish` 发布与上架](https://usemagpie.ai/docs/zh/plugins#publish) | npm 包名 / keywords / README / `registry.json` 推荐位 / `MAGPIE_PLUGIN_MARKET` / GitHub topic `magpie-plugin` / 社区仓库命名 | [README](./README.md)、[CHANGELOG](./CHANGELOG.md) | **补充**：只能推功能分支，PR 全绿合并后才发布；同版本重打包会命中 bun 缓存 |
 
 ### 8. 官方文档的其余锚点（本仓库不涉及，但要知道它们存在）
 
@@ -98,7 +98,7 @@
 
 ## 二、官方没写、本仓库负责的部分（增量清单）
 
-这一节是「说明书」的真正价值 —— **每条都能在官方文档里找到「没有」的证据**（2026-10-28 核对）。
+这一节的真正价值 —— **每条都能在官方文档里找到「没有」的证据**（2026-10-28 核对）。
 
 | # | 结论 | 官方原文状态 | 证据 | 本仓库出处 |
 |---|---|---|---|---|
@@ -106,9 +106,9 @@
 | 2 | 模型级错误用 403 / 404，不用 401 | **已进官方文档，且比我们报的更宽**（#468）：401 会 failover 到**每一个账号**，`3ec25523c` 起才按 body 判断 | 补之前 `grep -c "404" provider-plugins.md` = **0** | [ERROR-CODES §2](./ERROR-CODES.md) · [HOOKS 七](./HOOKS.md) |
 | 3 | 窗口「有没有占比」只看 `used`，与 `aside` 无关；`aside` 窗口路由从不读 | **已进官方文档**（#468，v0.1.1934） | 我们原来的因果说反了：曾以为 `aside` 让窗口变 text-only，实际是没有 `used`；`aside` 是路由**显式**跳过的另一个独立条件 | [HOOKS 三 规矩 ①](./HOOKS.md) · [`src/quota.mjs`](./src/quota.mjs) |
 | 4 | `LICENSE` 夹了归属说明 ⇒ GitHub 判 `NOASSERTION` | **已进官方文档，并加了回退**（#468，`5957d45ac`）：`NOASSERTION` 的 listing 改用 `package.json` 的 `license` | 补之前官方中文文档里「许可/license」只出现 1 次；`grep -c "NOASSERTION"` 官方文档 = 0 | [LICENSE](./LICENSE) · [NOTICE.md](./NOTICE.md) |
-| 5 | 同版本重打包命中 bun 缓存，行为不变 | 未提 | 官方 `#run` 只讲「重启」，未讲缓存 | [AGENTS 坑 10](./AGENTS.md) |
+| 5 | 同版本重打包命中 bun 缓存，行为不变 | 未提 | 官方 `#run` 只讲「重启」，未讲缓存 | [HOOKS 九之二](./HOOKS.md) |
 | 6 | `magpie plugin add xxx.tgz` 有 bug | 未提 | 官方 `#run` 只讲 npm / git / 文件夹三种来源 | [HOOKS 十四](./HOOKS.md) |
-| 7 | 只能推功能分支，PR 全绿合并后才发布 | 官方 `#publish` 讲「推到 main 就发」，但没给分支保护与检查门 | 官方 `#publish` = 叙事，无步骤门 | [UPDATING](./UPDATING.md) · [CHECKLIST B](./CHECKLIST.md) |
+| 7 | 只能推功能分支，PR 全绿合并后才发布 | 官方 `#publish` 讲「推到 main 就发」，但没给分支保护与检查门 | 官方 `#publish` = 叙事，无步骤门 | [CI 门禁](./.github/workflows/ci.yml) · [CONTRIBUTING](./CONTRIBUTING.md) |
 | 8 | `registry-entry.json` 与 `package.json` 的 `name` 必须一字不差 | 官方 `#publish` 给了 registry 条目示例，没说要和 package.json 对齐 | 官方示例是独立片段 | [check.mjs](./scripts/check.mjs) |
 
 > ⚠ 这份清单会随官方文档更新而缩短 —— 这是**正常**的。每次 `check-magpie-stable.mjs` 报 `2` 时，

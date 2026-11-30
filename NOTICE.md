@@ -58,7 +58,7 @@
   - 无 zone 的厂商时间按显式 offset 解析（`src/quota.mjs`）
 - `magpie-alysis-auth` — https://github.com/MYCF711/magpie-alysis-auth
   - live models 的已知 / 未知条目分支与能力继承边界（`src/models.mjs`）
-- `magpie-wps-lingxi` — https://github.com/providers-aaaa/magpie-wps-lingxi（MIT，KevinFX-code and contributors）
+- `magpie-wps-lingxi` — https://github.com/KevinFX-code/magpie-wps-lingxi（MIT，KevinFX-code and contributors）
   - 空闲超时只摘除等待者、在飞数据块进入队列且 done/error 可重放（`src/stream-reader.mjs`）；usage 旧值立即返回并后台单飞刷新（`src/usage-cache.mjs`）
 
 以上项目的版权归各自作者所有，按 MIT 许可使用。本项目自身同样以 MIT 许可发布，完整许可正文见 `LICENSE`。

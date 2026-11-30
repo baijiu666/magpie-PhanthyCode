@@ -60,7 +60,7 @@ if (changedSince.length > 0) {
      "自上次 tag 以来改了代码 ⇒ 版本号也跟着变了",
      `改了 ${changedSince.length} 个代码文件但 version 还是 ${lastTag?.slice(1)} —— ` +
      `magpie 比的是版本号，相等就认为「没有更新」，git 源的用户永远停在旧 commit`,
-     `改完就 bump：npm version patch --no-git-tag-version（然后按 UPDATING 七步走）`)
+     `改完就 bump：npm version patch --no-git-tag-version（然后按发布流程验证）`)
 } else {
   warn(true, "自上次 tag 以来没有代码改动", "要么还没开始改，要么已经发布过了", "")
 }
@@ -124,7 +124,7 @@ if (changelog) {
        "每个 tag 都有 CHANGELOG 节",
        `${noSection.length} 个 tag 在 CHANGELOG 里找不到对应章节：${noSection.join(" / ")}\n` +
        `  release.yml 用 awk 从 CHANGELOG 抽 Release 正文，抽不到会直接 exit 1`,
-       "补章节，或在 UPDATING.md 里写明这些版本是「无正文的补发 tag」")
+       "补章节，或对补发的 tag 标注说明")
 }
 
 report()

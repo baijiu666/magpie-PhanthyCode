@@ -46,7 +46,6 @@
     "check:errors": "node scripts/check-error-codes.mjs .",
     "check:ua": "node scripts/check-ua.mjs .",
     "check:docs": "node scripts/check-docs.mjs",
-    "score": "node scripts/score.mjs",
     "release": "node scripts/release.mjs",
     "maintenance": "node scripts/check-maintenance.mjs",
     "check:actions": "node scripts/check-actions.mjs",

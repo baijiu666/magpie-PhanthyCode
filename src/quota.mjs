@@ -59,7 +59,7 @@ export function toIso(value, field = "time", { offset } = {}) {
   }
   throw new QuotaShapeError(
     `${field}: 无法解析 "${s}"。magpie 只认 ISO / 时间戳 —— ` +
-    `塞厂商原样格式会让整条窗口被丢掉（AGENTS 坑 22）`,
+    `塞厂商原样格式会让整条窗口被丢掉`,
   )
 }
 

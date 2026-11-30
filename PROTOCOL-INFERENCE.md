@@ -269,7 +269,7 @@ node scripts/probe-e2e.mjs
 ### 9.5 真机验收记录（2026-11-09，真实账号）
 
 凭据：`%USERPROFILE%\.phanthy-code\.credentials.json`，`cloud_access` 可导入
-（token 值、长度、指纹一律不落文档，见 AGENTS §8.2）；设备
+（token 值、长度、指纹一律不落文档）；设备
 `installationId = di_MQzXlLs6…`（脱敏；三把公钥互异）。
 
 | # | 问题 | 结论 | 证据 |

@@ -6,7 +6,7 @@ _*.mjs
 magpie-plugin-contract-full.txt
 
 # 联调产物（含上游真实业务数据：accountScope / installationId / token 指纹 / 409 body）
-# 这些文件只在本机临时存在，既不进仓库也不进包（AGENTS 坑 29）
+# 这些文件只在本机临时存在，既不进仓库也不进包
 verify*.json
 oauth-out.txt
 oauth-err.txt

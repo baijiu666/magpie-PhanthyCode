@@ -79,7 +79,7 @@ if (missing.length > 40) console.log(`  … 还有 ${missing.length - 40} 个`)
 
 console.log(`
 下一步：从上面挑出「插件该写的字段」（模型条目 / provider 条目上的），补进
-HOOKS.md 的「十一之三、模型条目上的全部字段」，并在 AGENTS.md 的坑表加一行。
+HOOKS.md 的「十一之三、模型条目上的全部字段」，并把发现的缺口补进 HOOKS.md 对应章节。
 其余的（magpie 内部变量、GUI 字段）不用管 —— 这个脚本宁可多报，不要漏报。
 
 ⚠ 判断依据：这个字段**不写**会不会让某个能力悄悄关掉？
