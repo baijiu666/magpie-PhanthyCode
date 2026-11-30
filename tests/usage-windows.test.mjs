@@ -1,8 +1,3 @@
-// tests/usage-windows.test.mjs —— 额度报告的三个数据面接口分开缓存（离线）
-//
-// /usage 60 秒刷新一次；钱包（/work/rewards）和套餐（/usage/summary）变化慢，
-// 分别按 2 / 10 分钟 SWR 缓存。这里用可控时钟验证：61 秒时只重打 /usage。
-
 import test from "node:test"
 import assert from "node:assert/strict"
 

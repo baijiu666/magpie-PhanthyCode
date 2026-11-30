@@ -1,17 +1,16 @@
-// scripts/model-limits.mjs —— 这个模型到底允许多大输出 / 多长上下文
 import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
 
 const store = JSON.parse(readFileSync(homedir() + "/.config/magpie/plugin-auth.json", "utf8"))
 const auth = store.phanthycode ?? {}
-const H = {
+const HEADERS = {
   authorization: `Bearer ${auth.access || auth.key}`,
   "user-agent": "phanthy-code-cli/2.51.0",
   "x-phanthy-client-source": "desktop",
   accept: "application/json",
 }
 
-const res = await fetch("https://code.phanthy.com/api/phanthy_code/models", { headers: H })
+const res = await fetch("https://code.phanthy.com/api/phanthy_code/models", { headers: HEADERS })
 const body = await res.json()
 const target = process.argv[2] ?? "deepseek-v4.1-flash-1017"
 

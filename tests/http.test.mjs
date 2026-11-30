@@ -23,11 +23,9 @@ test("CODES 提供稳定且不可变的错误码词表", () => {
   assert.equal(CODES.signInRequired, "sign_in_required")
   assert.equal(CODES.modelNotFound, "model_not_found")
   assert.equal(CODES.upstreamTimeout, "upstream_timeout")
-  // ERROR-CODES §3 v1.1 登记的三条（审计 F3/F21：词表外 code 不能自造，必须进 §3）
   assert.equal(CODES.quotaExhausted, "quota_exhausted")
   assert.equal(CODES.planRequired, "plan_required")
   assert.equal(CODES.deviceBindingConflict, "device_binding_conflict")
-  // v1.2：账号被服务端禁用（不是登录过期）
   assert.equal(CODES.accountDisabled, "account_disabled")
   assert.equal(Object.isFrozen(CODES), true)
   assert.throws(() => {
@@ -37,15 +35,11 @@ test("CODES 提供稳定且不可变的错误码词表", () => {
 
 test("baseHeaders 用官方数据面 UA，并带 2.51.0 的来源/版本/设备指纹头", () => {
   const headers = baseHeaders()
-  // 数据面 / 注册 / 换票 UA 来自 sidecar `FtK`：`phanthy-code-cli/${APP_VERSION}`。
-  // 旧值 `Bun/1.3.14` 是 2.48.0 注册路径的实测值，不是 2.51.0 的 sidecar 路径。
   assert.equal(headers["user-agent"], OFFICIAL_UA)
   assert.equal(OFFICIAL_UA, "phanthy-code-cli/2.51.0")
   assert.match(OFFICIAL_UA, /^phanthy-code-cli\/\d+\.\d+\.\d+$/)
   assert.ok(!OFFICIAL_UA.startsWith("magpie"))
-  // 推理面 UA 来自 sidecar Anthropic client `jR()`：`claude-cli/2.1.92 (external, cli)`
   assert.equal(OFFICIAL_INFERENCE_UA, "claude-cli/2.1.92 (external, cli)")
-  // 官方桌面端 2.51.0 的固定头：少任何一个，服务端「用量」页的来源/OS 就对不上。
   assert.equal(headers["x-app"], "cli")
   assert.equal(headers["x-phanthy-client-source"], "desktop")
   assert.equal(headers["x-phanthy-client-version"], "2.51.0")

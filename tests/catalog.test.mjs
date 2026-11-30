@@ -1,5 +1,3 @@
-// tests/catalog.test.mjs —— 模型目录解析与降级（离线）
-
 import test from "node:test"
 import assert from "node:assert/strict"
 
@@ -26,11 +24,9 @@ const CATALOG = {
       tier: "pro",
       recommended: true,
       pricing: { input_credits_per_million_tokens: 12, output_credits_per_million_tokens: 60 },
-      // 官方按 `typeof v === "boolean"` 消费这四档（claude-sidecar.exe @108098822/885/940）
       capabilities: { effort: true, max_effort: true, gpt_reasoning_effort: false, glm_reasoning_effort: true },
     },
     { id: "phanthy-fast", label: "Phanthy Fast", context_window_tokens: 128000,
-      // 意图免费：厂商明确给 0 积分（缺价 ≠ 免费，见下面的价格三态测试）
       pricing: { input_credits_per_million_tokens: 0, output_credits_per_million_tokens: 0 } },
     { id: "embedding-v3", label: "embedding" },
     { id: "phanthy-image", label: "画图" },
@@ -38,13 +34,6 @@ const CATALOG = {
   ],
 }
 
-/**
- * 价格三态夹具（AGENTS 坑 2 / `src/models.mjs` 的 `priceOf`）：
- *
- *   有价格   → 列，按 input 积分算倍率
- *   明确 0   → 列，`free: true`
- *   缺 / null / {} / 非法串 / 负数 → **不列**（价格未知，不猜、也不冒充 0）
- */
 const PRICE_CATALOG = {
   schema_version: 1,
   default_model: "",
@@ -56,7 +45,6 @@ const PRICE_CATALOG = {
     { id: "price-negative", label: "负数", pricing: { input_credits_per_million_tokens: -1 } },
     { id: "price-zero", label: "明确 0", pricing: { input_credits_per_million_tokens: 0, output_credits_per_million_tokens: 0 } },
     { id: "price-positive", label: "正数", pricing: { input_credits_per_million_tokens: 3000, output_credits_per_million_tokens: 9000 } },
-    // 数字字符串是服务端常见形态（与 contextWindowOf 同一口径）
     { id: "price-string", label: "数字字符串", pricing: { input_credits_per_million_tokens: "1140" } },
   ],
 }
@@ -95,8 +83,6 @@ test("解析：四个思考档位按官方消费方式读成布尔（字符串�
     glmReasoningEffort: true,
   })
 
-  // 服务端如果下发字符串（旧实现按字符串读，`trimmed(true)` 得到 ""，三档全丢），
-  // 现在一律不算「有这个能力」—— 宁可少一档，也不要把 "" 当档位名发给上游。
   const strings = parseCatalog({
     schema_version: 1,
     models: [{ id: "x", capabilities: { effort: "yes", max_effort: "high", gpt_reasoning_effort: "", glm_reasoning_effort: "" } }],
@@ -114,7 +100,6 @@ test("上下文窗口：按官方回退链 context_window → context_window_tok
   assert.equal(contextWindowOf({ context_window: 128000, context_window_tokens: 200000 }), 128000)
   assert.equal(contextWindowOf({ context_window_tokens: 200000 }), 200000)
   assert.equal(contextWindowOf({ contextWindow: 64000 }), 64000)
-  // 脏数据不猜：太小 / 太大 / 非整数 / 字符串
   assert.equal(contextWindowOf({ context_window: CONTEXT_MIN - 1 }), undefined)
   assert.equal(contextWindowOf({ context_window: CONTEXT_MAX + 1 }), undefined)
   assert.equal(contextWindowOf({ context_window: 1000.5 }), undefined)
@@ -126,20 +111,15 @@ test("条目：上下文按服务端给的值；没给就不写 limit（不猜�
   const { models, withoutContext } = catalogEntries(parseCatalog(CATALOG))
 
   assert.equal(models["phanthy-pro"].limit.context, 200000)
-  // t6 N-01：limit 里只写查到的 context —— `output` 以前写死过上限，那是猜的数字
-  // （HOOKS 十一之三：limit 缺失/为 0 时宿主自己去查模型库）。
   assert.deepEqual(models["phanthy-pro"].limit, { context: 200000 })
   assert.equal("output" in models["phanthy-pro"].limit, false, "limit.output 不许填常量")
   assert.equal(models["phanthy-pro"].name, "Phanthy Pro")
   assert.equal(models["phanthy-pro"].api.npm, "@ai-sdk/anthropic")
-  // 倍率 = input 积分 / 3000（2026-11-09 对表实证）；夹具价 12 → 0.004 → 两位小数下是 0
   assert.equal(models["phanthy-pro"].rate, 0, "倍率必须按 input 积分 / 3000 算")
   assert.equal("free" in models["phanthy-pro"], false, "价格非 0 就不能标免费（四舍五入到 0 也不行）")
-  // 坑 2 / 审计 F9：没有可证实的美元价格就不写 cost，写 0 等于宣称列表价 $0
   assert.equal("cost" in models["phanthy-pro"], false, "不能把「不知道价格」写成 cost: 0")
 
   assert.equal(models["phanthy-fast"].limit.context, 128000)
-  // 夹具里 phanthy-fast 显式给 0 积分：这才是「意图免费」的表达方式（缺价不等于免费）
   assert.equal(models["phanthy-fast"].free, true, "显式 0 积分必须标 free，否则 Free first 永不派发")
   assert.equal(models["phanthy-fast"].rate, 0)
   assert.equal(withoutContext, 0)
@@ -156,7 +136,6 @@ test("条目：reasoning 只按服务端 capabilities.effort 走", () => {
   const { models } = catalogEntries(parseCatalog(CATALOG))
   assert.equal(models["phanthy-pro"].capabilities.reasoning, true)
   assert.equal(models["phanthy-fast"].capabilities.reasoning, false, "目录没说会思考就不能默认 true")
-  // 五个模态键必须显式布尔
   for (const key of ["text", "image", "audio", "video", "pdf"]) {
     assert.equal(typeof models["phanthy-fast"].capabilities.input[key], "boolean")
   }
@@ -167,19 +146,15 @@ test("空目录 → 空对象（由调用方决定退回静态表，而不是这
   assert.deepEqual(models, {})
 })
 
-// ── 价格三态（缺陷 A：`Number(...) || 0` 把「不知道」说成「免费」）─────────────
-
 test("解析：价格三态 —— 缺失 / null / {} / 非法字符串 / 负数一律不落成 0", () => {
   const parsed = parseCatalog(PRICE_CATALOG)
   const byId = Object.fromEntries(parsed.models.map((m) => [m.id, m]))
 
   for (const id of UNKNOWN_PRICE_IDS) {
-    // 关键断言：连键都不写（写 undefined 也会被 structuredClone/JSON 之外的读者当成「有值」）
     assert.equal("inputCreditsPerMillion" in byId[id].pricing, false, `${id}: 未知价格不能写成 0`)
     assert.equal("outputCreditsPerMillion" in byId[id].pricing, false, `${id}: 未知价格不能写成 0`)
   }
 
-  // 显式 0 必须原样保留（`|| 0` 会把它和「缺价」混成一个值，方向反了）
   assert.equal(byId["price-zero"].pricing.inputCreditsPerMillion, 0)
   assert.equal(byId["price-zero"].pricing.outputCreditsPerMillion, 0)
   assert.equal(byId["price-positive"].pricing.inputCreditsPerMillion, 3000)
@@ -194,13 +169,10 @@ test("条目：缺价的单条不列（目录成功 ≠ 猜价格），显式 0 
   }
   assert.equal(missingPrice, UNKNOWN_PRICE_IDS.length)
 
-  // 明确 0 → free:true + rate 0
   assert.equal(models["price-zero"].free, true)
   assert.equal(models["price-zero"].rate, 0)
-  // 正数 → 倍率 3000/3000 = 1，且不能带 free
   assert.equal(models["price-positive"].rate, 1)
   assert.equal("free" in models["price-positive"], false, "非 0 价格绝不能标免费")
-  // 数字字符串 1140 → 0.38x，不免费
   assert.equal(models["price-string"].rate, 0.38)
   assert.equal("free" in models["price-string"], false)
 })

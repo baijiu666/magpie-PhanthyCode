@@ -1,9 +1,3 @@
-// tests/local-import.test.mjs —— 本机导入：真实落点、嵌套字段、过期判定（离线，全部虚构值）
-//
-// 真实落点：`%USERPROFILE%\.phanthy-code\.credentials.json`，顶层 `claudeAiOauth`。
-// 红线：只导入未过期的云端 access token；refresh / 推理令牌 / 设备私钥一律拒绝，
-// 且任何输出（报告、错误消息、摘要）都不能出现值。
-
 import test from "node:test"
 import assert from "node:assert/strict"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"

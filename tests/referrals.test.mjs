@@ -1,17 +1,3 @@
-// tests/referrals.test.mjs —— 账号自己的邀请链接（INVITE-SOURCE-CONTRACT.md §3；B1–B13）
-//
-// 全部离线：fetch 一律注入，断言「发了什么」而不是「上游怎么答」。
-// 锁的契约：
-//   · GET /referrals/me 只有资格，没有 code / share_url；没码也不算失败（B1）
-//   · POST /referrals/code 的 body 是字面量 {}，幂等键 referral-code:<id>:<ms>，
-//     v1 canonical 可被 identity 公钥验签（B10）
-//   · 设备未注册 → device_required，零请求（B11）
-//   · eligible_to_invite=false → ineligible，零 POST（B11）
-//   · codes[5] 全收，主码 = 最小正 slot（B2/B5）
-//   · share_url 只认同 origin，跨 origin / 非 https 一律丢弃并用 code 派生（B4）
-//   · 401/409/503/网络/畸形响应分类，且不重试（B9）
-//   · 永不出现 referrals/bind、永不打 /r/、永不把 Bearer 发给分享页（C7/C8/B12/B13）
-
 import test from "node:test"
 import assert from "node:assert/strict"
 
@@ -40,7 +26,6 @@ const AUTH = { type: "oauth", access: "access-test" }
 const SCOPE = "8f14e45f-ceea-467a-9c1f-2b3d4e5f6a7b"
 const NOW = 1_700_000_123_456
 
-/** 一条「已注册」的安装记录（纯内存生成，不落盘） */
 function recordFor({ registered = true } = {}) {
   const created = createInstallation({ account: "acct-referrals", now: () => NOW })
   return { ...created, accountScope: SCOPE, registeredAt: registered ? NOW - 1_000 : 0 }
@@ -93,7 +78,6 @@ function slot(n, code, { invite = `INV-${n}`, share } = {}) {
   return { slot: n, code, invite_code: invite, share_url: share ?? `${BASE}/r/${code}` }
 }
 
-/** 顶层字段齐全、codes 故意乱序（证明选的是最小正 slot，不是数组第一个） */
 const CODE_OK = {
   schema_version: 1,
   code: CODE_1,
@@ -107,10 +91,6 @@ function json(body, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
 }
 
-/**
- * 记录调用的假 fetch。routes 的键是 pathname；值可以是
- * `{status, body}`、`Response`、`Error`（抛出去），或函数。
- */
 function recorder(routes = {}) {
   const calls = []
   const fetchImpl = async (url, init = {}) => {
@@ -126,8 +106,6 @@ function recorder(routes = {}) {
   }
   return { calls, fetchImpl }
 }
-
-// ── B1：/me 只有资格，没有码 ────────────────────────────────────────
 
 test("GET /referrals/me：纯 Bearer + 官方 UA + redirect manual，零签名头；没码也不失败", async () => {
   const { calls, fetchImpl } = recorder({ [REFERRAL_ME_PATH]: { body: ME_OK } })
@@ -160,7 +138,6 @@ test("GET /referrals/me：纯 Bearer + 官方 UA + redirect manual，零签名�
     assert.equal(header in call.init.headers, false, `/me 不能带签名/幂等头：${header}`)
   }
 
-  // /me 的解析结果里绝不允许出现码 / 链接
   for (const forbidden of ['"code"', '"codes"', '"share_url"', '"invite_code"']) {
     assert.equal(JSON.stringify(res.me).includes(forbidden), false, `me 不许含 ${forbidden}`)
   }
@@ -205,7 +182,6 @@ test("readReferralMe：字段白名单，夹带的 code / share_url 一律丢掉
     assert.equal(text.includes(forbidden), false)
   }
 
-  // 缺字段 → null，不编造 0
   const empty = readReferralMe({})
   assert.equal(empty.rewardPoints, null)
   assert.equal(empty.tierGrantedCount, null)
@@ -213,8 +189,6 @@ test("readReferralMe：字段白名单，夹带的 code / share_url 一律丢掉
   assert.equal(empty.eligibilityReason, null)
   assert.deepEqual(empty.rewardTiers, [])
 })
-
-// ── B11：设备未注册 → device_required，零请求 ────────────────────────
 
 test("设备未注册 → device_required，零 POST（也零 GET）", async () => {
   const record = recordFor({ registered: false })
@@ -239,7 +213,6 @@ test("isDeviceRegistered：只认「记录 + identity 公钥同源」；不要�
   assert.equal(isDeviceRegistered({ ...record, installationId: "" }), false)
   assert.equal(isDeviceRegistered({ ...record, installationId: "di_not-derived-from-key" }), false)
   assert.equal(isDeviceRegistered({ ...record, publicKey: "not-a-spki-key" }), false)
-  // 推理令牌是推理面的前提，不是拿邀请码的前提
   assert.equal(isDeviceRegistered({ ...record, inferenceToken: "" }), true)
 })
 
@@ -253,8 +226,6 @@ test("设备注册曾 409（熔断期内）→ 零请求，分类为 conflict", 
   assert.deepEqual(res, { ok: false, reason: "failed", failure: "conflict", status: 409 })
   assert.equal(calls.length, 0, "熔断期内一条请求都不发（不 force 注册设备）")
 })
-
-// ── B10：POST 的 body / 幂等键 / canonical ───────────────────────────
 
 test("成功：POST body 是 {}、幂等键 referral-code:<id>:<ms>、v1 canonical 可验签", async () => {
   const record = recordFor()
@@ -308,7 +279,6 @@ test("成功：POST body 是 {}、幂等键 referral-code:<id>:<ms>、v1 canonic
     true,
     "签名必须能被 identity 公钥验过",
   )
-  // 换一个幂等键就验不过 —— 证明它确实进了 canonical 第 7 段
   const otherKey = referralCodeIdempotencyKey(record.installationId, NOW + 1)
   assert.equal(
     verifyCanonical(
@@ -337,8 +307,6 @@ test("referralCodeIdempotencyKey：形状固定，非法输入直接抛（不猜
   assert.throws(() => referralCodeIdempotencyKey("di_abc", "not-a-number"), TypeError)
 })
 
-// ── B11：eligible=false → ineligible，零 POST ────────────────────────
-
 test("eligible_to_invite=false → ineligible，零 POST（只读一次 /me）", async () => {
   const record = recordFor()
   const { calls, fetchImpl } = recorder({
@@ -356,8 +324,6 @@ test("eligible_to_invite=false → ineligible，零 POST（只读一次 /me）",
   assert.equal(new URL(calls[0].url).pathname, REFERRAL_ME_PATH)
   assert.equal(calls.filter((c) => c.init.method === "POST").length, 0, "没资格时零 POST")
 })
-
-// ── B2/B5：codes[5] 全收，主码 = 最小正 slot ─────────────────────────
 
 test("成功：codes 乱序时仍取最小正 slot（slot 1），并保留全部 5 个", async () => {
   const body = {
@@ -392,8 +358,6 @@ test("pickPrimarySlot：最小正 slot；数字字符串也算（上游会给 \"
   assert.equal(pickPrimarySlot(null), null)
   assert.equal(pickPrimarySlot(undefined), null)
 
-  // ⚠ `"1"` 必须当 1：`invite-source` 的 slotOf 接受数字字符串，这里拒收就是
-  //   「码取回来了但主码选不出来」→ no_code → 白等 24 小时。
   assert.equal(pickPrimarySlot([{ slot: "2", code: CODE_2 }]).slot, "2")
   assert.equal(pickPrimarySlot([{ slot: 3, code: CODE_3 }, { slot: "1", code: CODE_1 }]).code, CODE_1)
 
@@ -437,7 +401,6 @@ test("readReferralCode：字段白名单 + 每个 slot 的 share_url 都过同 o
   assert.equal(parsed.inviteCode, "ABCD-EFGH-JK23")
   assert.equal(parsed.shareUrl, `${BASE}/r/${CODE_1}`, "跨 origin 的顶层 share_url 必须丢弃后派生")
   assert.deepEqual(parsed.slots.map((s) => s.slot), [1, 2, 3, 4, 6], "非法 code 的 slot 被丢，其余全留")
-  // 跨 origin / 非 https / 指向别的 code 的 share_url 全部改派生
   assert.equal(parsed.slots[0].shareUrl, `${BASE}/r/${CODE_1}`)
   assert.equal(parsed.slots[1].shareUrl, `${BASE}/r/${CODE_2}`)
   assert.equal(parsed.slots[2].shareUrl, `${BASE}/r/${CODE_3}`)
@@ -450,8 +413,6 @@ test("readReferralCode：字段白名单 + 每个 slot 的 share_url 都过同 o
   assert.deepEqual(empty.slots, [])
   assert.deepEqual(readReferralCode({ codes: "not-an-array" }).slots, [])
 })
-
-// ── B4：share_url 同 origin；缺失 / 跨 origin 用 code 派生 ─────────────
 
 test("trustedShareUrl：同 origin 且指向同一个 code 才原样用；其余一律派生", () => {
   assert.equal(REFERRAL_SHARE_PREFIX, "/r/")
@@ -497,8 +458,6 @@ test("code 白名单与 src/invite.mjs 的 C14 判据保持同一套（接受集
   }
 })
 
-// ── B9：错误分流，且一律不重试 ───────────────────────────────────────
-
 test("classifyReferralError：401/409/503/网络/畸形响应对号入座，且不回显 body 原文", () => {
   const body = (code) => ({ error: { code, message: "maybe contains a secret code" } })
   const cases = [
@@ -527,7 +486,6 @@ test("classifyReferralError：401/409/503/网络/畸形响应对号入座，且�
     assert.equal(out.failure, failure, `${JSON.stringify(input)} → ${failure}`)
   }
 
-  // 只读 error.code 白名单，绝不把上游 message / body 原样带回
   const leaky = classifyReferralError({
     status: 503,
     body: { error: { code: "SHARE_URL-https://code.phanthy.com/r/SECRET", message: "SECRET-CODE-XYZ" } },
@@ -635,8 +593,6 @@ test("畸形响应（200 非 JSON / 空对象）：invalid_response / no_code，
   assert.equal(meBad.calls.length, 1)
 })
 
-// ── B12/B13：不碰 bind、不碰推理端点、不抓 /r/ ────────────────────────
-
 test("全流程：永不 bind、永不碰推理端点、永不抓 /r/（Bearer 不发给分享页）", async () => {
   const record = recordFor()
   const { calls, fetchImpl } = recorder({
@@ -653,11 +609,9 @@ test("全流程：永不 bind、永不碰推理端点、永不抓 /r/（Bearer �
     assert.equal(call.url.includes("bind"), false, "永不 bind")
     assert.equal(call.url.includes("activities"), false, "不碰推理端点")
     assert.equal(call.url.includes("inference"), false, "不碰推理端点")
-    // 被调用的只有带 Bearer 的 API；分享页根本不在这条链上
     assert.equal(call.init.headers.authorization, "Bearer access-test")
   }
 
-  // 派生出来的 share_url 只是字符串，没有产生请求
   assert.equal(calls.length, 2)
   assert.equal(res.shareUrl, `${BASE}/r/${CODE_1}`)
 })
@@ -669,22 +623,19 @@ test("常量：端点与空 body 字面量固定", () => {
   assert.equal(Object.isFrozen(REFERRAL_CODE_BODY), true, "空 body 必须冻结，别被调用方改出别的 canonical")
 })
 
-// ── 0.2.0 评审修复：顶层 code / 数字字符串 slot / 幂等键可固定 ─────────
-
 test("readReferralCode / fetchReferralCode：只有顶层 code（codes[] 为空）也认，不判 no_code", async () => {
   const body = { schema_version: 1, code: CODE_1, invite_code: "ABCD-EFGH-JK23", share_url: `${BASE}/r/${CODE_1}` }
   assert.equal(readReferralCode(body).code, CODE_1)
 
   const { fetchImpl } = recorder({ [REFERRAL_CODE_PATH]: { body } })
   const res = await fetchReferralCode(AUTH, { record: recordFor(), fetchImpl, now: NOW, me: { eligible: true } })
-  // 只认 codes[] 的旧实现会在这里回 no_code，然后白等 24 小时
   assert.equal(res.ok, true)
   assert.equal(res.code, CODE_1)
   assert.equal(res.inviteCode, "ABCD-EFGH-JK23")
 })
 
 test("fetchReferralCode：idempotencyAt 固定幂等键（重试复用同一把键），签名时间戳仍是当前时间", async () => {
-  const record = recordFor() // 同一台设备：installationId 是幂等键的一部分
+  const record = recordFor()
   const { calls, fetchImpl } = recorder({
     [REFERRAL_CODE_PATH]: { body: { schema_version: 1, codes: [slot(1, CODE_1)] } },
   })
@@ -694,7 +645,6 @@ test("fetchReferralCode：idempotencyAt 固定幂等键（重试复用同一把�
   const [first, second] = calls.map((c) => new Headers(c.init.headers))
   assert.equal(first.get("idempotency-key"), second.get("idempotency-key"), "同一窗口内重试必须复用同一把键")
   assert.match(first.get("idempotency-key"), /^referral-code:di_[A-Za-z0-9_-]+:1700000123456$/)
-  // 签名时间戳不许跟着固定：旧时间会被服务端按过期拒
   assert.notEqual(
     first.get("x-phanthy-proof-timestamp") ?? first.get("x-desktop-timestamp"),
     second.get("x-phanthy-proof-timestamp") ?? second.get("x-desktop-timestamp"),

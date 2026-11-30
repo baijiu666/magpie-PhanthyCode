@@ -1,11 +1,3 @@
-// tests/check-error-codes.test.mjs —— 错误码门禁自己的回归锁（审计 F15 / F17）
-//
-// 这个脚本的规则曾经「能跑绿但语义错」：
-//   · R2 只认 `code: "…"`，于是 `return "quota_exhausted"` 整类逃逸（审计 F3 的成因）
-//   · R1 的通过文案带 `literalCodes >= 0` 这个恒真条件
-//   · R5 / R7 / R9 根本没实现，输出里只看得到 R1/R3
-// 所以这里用一次性临时目录把每条规则的**反例**跑一遍。
-
 import test from "node:test"
 import assert from "node:assert/strict"
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
@@ -16,7 +8,6 @@ import { scanErrorCodes } from "../scripts/check-error-codes.mjs"
 
 const plants = []
 
-/** 造一个最小插件目录：src/http.mjs（词表真源）+ 若干文件 */
 function fixture(files) {
   const dir = mkdtempSync(join(tmpdir(), "pw-codes-"))
   plants.push(dir)
@@ -156,7 +147,6 @@ test("每条规则都至少产出一行（规则覆盖可见，F15）", () => {
   const dir = fixture({ "src/api.mjs": "export const ok = 1\n" })
   const rules = new Set(scanErrorCodes(dir).map((r) => r.rule))
   for (const rule of ["R1", "R2", "R4", "R6", "R7", "R8"]) {
-    // R1/R3 只在有对应形态时出现；其余规则必须显式报告「无命中」
     if (rule === "R1" || rule === "R3") continue
     assert.ok(rules.has(rule), `${rule} 没有出现在输出里`)
   }

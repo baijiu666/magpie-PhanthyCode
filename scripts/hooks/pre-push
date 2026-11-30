@@ -1,15 +1,4 @@
 #!/bin/sh
-# magpie 插件模板 · 推送前分级门禁。
-# 由 scripts/install-hooks.mjs 安装；改钩子请改这个文件再重装，别改 .git/hooks 里的副本。
-#
-# 为什么分级：CI 的五步（check / test / docs / privacy / pack）在模板上全套只要约 3 秒，
-# 但派生项目会长大。把「每次推送都要等」变成「只有合入点才等」，钩子才不会被绕过。
-#
-#   快档（每次推送）    check.mjs + privacy-scan          —— 目前 0~1 秒
-#   全档（只在合入点）  + npm test + check-docs            —— 目前约 3 秒
-#
-# 合入点 = 推 main / 首次推一个新分支（git push -u）/ PLUGIN_FULL=1
-# 逃生门（只跳过这一次）= PLUGIN_SKIP_HOOK=1 git push
 if [ "${PLUGIN_SKIP_HOOK:-0}" = "1" ]; then
   echo "pre-push: 已按 PLUGIN_SKIP_HOOK=1 跳过本地门禁" >&2
   exit 0
@@ -21,8 +10,6 @@ zero=0000000000000000000000000000000000000000
 push_main=0
 refs_need_gate=0
 while read local_ref local_sha remote_ref remote_sha; do
-  # 只推 tag = 发布动作，不是分支推送。release.mjs 已经把 check / test / pack 跑过一遍，
-  # 这里再跑一次既重复、又会在偶发波动时把 tag 卡住（2026-11-04 实装时真卡过一次）。
   case "$local_ref" in
     refs/tags/*) continue;;
   esac
@@ -52,7 +39,6 @@ run_step() {
 }
 
 echo "pre-push: [快档]" >&2
-# 模板自己用 --template（严格模式），派生项目用普通模式 —— 与 ci.yml 里的判断保持一致。
 if node -e "process.exit(require('./package.json').scripts?.['check:template'] ? 0 : 1)" 2>/dev/null; then
   run_step "check:template" node scripts/check.mjs --template
 else

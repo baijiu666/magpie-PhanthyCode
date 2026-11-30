@@ -1,8 +1,3 @@
-// scripts/probe-max-output.mjs —— 上游到底允许多大 max_tokens
-//
-// 只发一个 `max_tokens` 超大的请求，看它是 200 还是 400/413。
-// 400 的话错误信息里通常直接写了上限，比一点点试快得多。
-
 import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
 
@@ -30,9 +25,9 @@ for (const maxTokens of [64_000, 200_000, 1_000_000]) {
   const ms = Date.now() - t0
   let note = text.slice(0, 200).replace(/\s+/g, " ")
   try {
-    const j = JSON.parse(text)
-    if (j.type === "message") note = `ok · out=${j.usage?.output_tokens}`
-    else note = JSON.stringify(j.error ?? j).slice(0, 200)
+    const payload = JSON.parse(text)
+    if (payload.type === "message") note = `ok · out=${payload.usage?.output_tokens}`
+    else note = JSON.stringify(payload.error ?? payload).slice(0, 200)
   } catch {}
   console.log(`  max_tokens=${String(maxTokens).padStart(9)}  HTTP ${res.status}  ${ms}ms  ${note}`)
   if (res.status >= 400) break

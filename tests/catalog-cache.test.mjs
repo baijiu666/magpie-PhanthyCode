@@ -1,5 +1,3 @@
-// tests/catalog-cache.test.mjs —— 目录缓存：TTL / 单飞 / 失败降级 / 按账号隔离（离线）
-
 import test from "node:test"
 import assert from "node:assert/strict"
 
@@ -96,6 +94,5 @@ test("lastSnapshot：上次成功落盘的值可作降级；没有则 null", asy
   await cache.read("acct-a", async () => ({ m: { id: "m" } }))
   assert.deepEqual(cache.lastSnapshot("acct-a"), { m: { id: "m" } })
 
-  // 另一个账号没有快照，不能互相借用
   assert.equal(cache.lastSnapshot("acct-b"), null)
 })

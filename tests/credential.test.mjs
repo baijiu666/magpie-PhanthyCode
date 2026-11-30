@@ -121,17 +121,14 @@ test("metadataWithIdentity：稳定身份只写 metadata，且是合并而不是
   const merged = metadataWithIdentity(auth, { accountId: "新名字", uid: "new-uid", accountScope: "new-scope" })
   assert.deepEqual(merged, { email: "新名字", userId: "new-uid", accountScope: "new-scope", kind: "api" })
 
-  // 只给一部分值（refresh 补名字）时，其余稳定身份必须保留
   const kept = metadataWithIdentity(auth, { accountId: "新名字" })
   assert.equal(kept.userId, "old-uid")
   assert.equal(kept.accountScope, "old-scope")
   assert.equal(kept.kind, "api")
 
-  // 登录（没有旧登录态）+ 全空 → 空对象（不能写 undefined / 空串）
   assert.deepEqual(metadataWithIdentity(undefined, {}), {})
   assert.deepEqual(metadataWithIdentity(undefined, { accountId: "  ", uid: "", accountScope: " " }), {})
 
-  // 不改入参
   assert.equal(auth.metadata.email, "旧名字")
   assert.equal(auth.metadata.userId, "old-uid")
 })
@@ -142,6 +139,5 @@ test("accountScopeOf：顶层 → metadata → 安装记录，拿不到就是空
   assert.equal(accountScopeOf({}, { accountScope: "rec" }), "rec")
   assert.equal(accountScopeOf({}, null), "")
   assert.equal(accountScopeOf({ accountScope: "   ", metadata: { accountScope: " " } }, { accountScope: "" }), "")
-  // 显示名 / uid 不是作用域
   assert.equal(accountScopeOf({ accountId: "名字", uid: "uid" }, { accountId: "名字" }), "")
 })

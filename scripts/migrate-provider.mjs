@@ -1,10 +1,3 @@
-// scripts/migrate-provider.mjs —— 一次性：把 magpie 配置里的旧 provider id 迁到新 id
-//
-// 背景：0.1.0 把 provider id 从 `phanthy` 改成 `phanthycode`。
-// magpie 的三份配置里仍挂着旧 id，不迁的话用户看到的是「未登录 / 未签到 / 自动签到关」。
-//
-// ⚠ 只改**插件自己的条目**，其它 provider 一个字不动。改前自动备份。
-
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
@@ -34,7 +27,6 @@ function save(file, value) {
   writeFileSync(file, JSON.stringify(value, null, 2))
 }
 
-// ① plugin-auth.json —— 登录态
 {
   const file = join(CONFIG, "plugin-auth.json")
   const json = load(file)
@@ -59,7 +51,6 @@ function save(file, value) {
   }
 }
 
-// ② plugin-checkin.json —— 签到记录（键是 `provider|account`）
 {
   const file = join(CONFIG, "plugin-checkin.json")
   const json = load(file)
@@ -79,7 +70,6 @@ function save(file, value) {
   }
 }
 
-// ③ settings.json —— pluginCheckins 开关
 {
   const file = join(CONFIG, "settings.json")
   const json = load(file)

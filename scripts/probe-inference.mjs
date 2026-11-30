@@ -1,11 +1,3 @@
-// scripts/probe-inference.mjs —— 测 /v1/messages：只带 Bearer 能不能出字
-//
-// 用途：判断「设备注册 + 推理令牌」到底是不是推理面的**硬前提**。
-//   · 200 且出字  → 只要 OAuth Bearer 就够，loader 里的设备注册链是多余的硬门槛
-//   · 401/403/409 → 服务端确实要 x-desktop-* 签名，注册是硬前提
-//
-// 边界：最小请求（max_tokens=1 起，失败再试 8），不打印 token。
-
 import { readImportedAccess } from "../src/local-import.mjs"
 import { fingerprint } from "../src/credential.mjs"
 

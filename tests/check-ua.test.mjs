@@ -1,8 +1,3 @@
-// tests/check-ua.test.mjs —— 出站 User-Agent 规定的语义锁
-//
-// 全部离线：只往临时目录写几个假插件文件，再跑 scanUserAgents。
-// 这些断言对应的是「写错了不报错、只是上游回 403 说是网络繁忙」的那一类。
-
 import test from "node:test"
 import assert from "node:assert/strict"
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
@@ -11,7 +6,6 @@ import { join } from "node:path"
 
 import { CHROME_UA, OFFICIAL_UA_ALLOWLIST, scanUserAgents } from "../scripts/check-ua.mjs"
 
-/** 造一个临时插件目录，files 是 {相对路径: 内容}。 */
 function fixture(files) {
   const dir = mkdtempSync(join(tmpdir(), "check-ua-"))
   for (const [rel, body] of Object.entries(files)) {

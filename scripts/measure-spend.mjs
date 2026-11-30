@@ -1,10 +1,3 @@
-// scripts/measure-spend.mjs —— 用**权威口径**（/api/oauth/usage 的 used_credits）量一次请求花多少
-//
-// 为什么不用 availablePoints：它会随「预留 / 结算」上下浮动，子智能体实测到 ±1~3 的噪声，
-// 于是「每次 −1」很可能全是噪声。used_credits 是服务端结算后的**累计已用**，只增不减。
-//
-// 用法：node scripts/measure-spend.mjs [model] [maxTokens] [prompt]
-
 import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
 
@@ -16,7 +9,7 @@ const prompt = process.argv[4] ?? "用一句中文说：消耗测试"
 
 const store = JSON.parse(readFileSync(homedir() + "/.config/magpie/plugin-auth.json", "utf8"))
 const auth = store.phanthycode ?? store.phanthy ?? {}
-const H = {
+const HEADERS = {
   authorization: `Bearer ${auth.access || auth.key}`,
   "user-agent": "phanthy-code-cli/2.51.0",
   "x-phanthy-client-source": "desktop",
@@ -24,7 +17,7 @@ const H = {
 }
 
 async function used() {
-  const res = await fetch("https://code.phanthy.com/api/oauth/usage", { headers: H })
+  const res = await fetch("https://code.phanthy.com/api/oauth/usage", { headers: HEADERS })
   if (!res.ok) throw new Error(`usage HTTP ${res.status}`)
   const json = await res.json()
   const plan = json.current_plan ?? {}
@@ -35,7 +28,6 @@ async function used() {
   }
 }
 
-/** 等 used_credits 稳定（连续两次相同），最多等 tries*gap */
 async function settle(prev, { tries = 20, gapMs = 6000 } = {}) {
   let last = await used()
   for (let i = 0; i < tries; i++) {

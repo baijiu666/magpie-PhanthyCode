@@ -1,18 +1,4 @@
 #!/usr/bin/env node
-// scripts/verify-loader.mjs —— 用**插件生产 loader** 跑单链验证（管理员执行，会联网）
-//
-// 与 verify-protocol.mjs 的区别：那个是独立探针，会绕过插件本体；这个走真实路径
-// （组件 → loader → 生产链 profile/注册/activities → /v1/messages），能证明「插件本身能不能用」。
-//
-// 用法：
-//   PHANTHY_ALLOW_LOCAL_IMPORT=1 node scripts/verify-loader.mjs --auth-source local [--report verify-loader.json]
-//   node scripts/verify-loader.mjs --auth-source oauth
-//
-// 硬边界：
-//   · 推理**只发一次**，`max_tokens: 16`、`stream: false`、单条 user 消息；
-//   · 默认模型取服务端目录的 `default_model`，不自己挑；
-//   · 不打印 token / 私钥 / 完整响应体，只报状态码、实际模型、usage 与文本长度；
-//   · 签到钩子按账号单飞、幂等（同一天只发一条）。
 
 import { writeFileSync } from "node:fs"
 
@@ -59,12 +45,9 @@ async function main() {
     console.error(`✖ 未知参数：${args.unknown}`)
     process.exit(2)
   }
-  // 0.2.14：本机导入不再要求 `PHANTHY_ALLOW_LOCAL_IMPORT=1`。
-  // 那个闸门只会误伤 —— magpie 是独立进程，用户在 shell 里设的环境变量它看不到。
 
   const report = { authSource: args.authSource, steps: [], startedAt: new Date().toISOString() }
 
-  // 登录态：本机导入只取 access token；不做 OAuth 交互（要 OAuth 请用 verify-protocol.mjs）
   let auth
   if (args.authSource === "local") {
     const imported = readImportedAccess()
@@ -78,19 +61,16 @@ async function main() {
   const plugin = await PhanthyCodeAuthPlugin({}, {})
   const getAuth = async () => auth
 
-  // ① 模型目录（插件钩子，走缓存）
   const models = await plugin.provider.models({}, { auth })
   const ids = Object.keys(models)
   const defaultModel = args.model || ids[0]
   report.steps.push({ step: "models", count: ids.length, defaultModel, sample: ids.slice(0, 5) })
   console.log(`[1/4] 模型目录：${ids.length} 条，默认 ${defaultModel}`)
 
-  // ② loader：拿 baseURL / fetch（内部会跑生产链：profile → 注册 → activities → 落盘）
   const loaded = await plugin.auth.loader(getAuth, { id: "phanthy" })
   report.steps.push({ step: "loader", baseURL: loaded.baseURL, apiKey: redact(loaded.apiKey) })
   console.log(`[2/4] loader：baseURL=${loaded.baseURL}`)
 
-  // ③ 额度（只读）
   const usage = await plugin.auth.usage(getAuth, { id: "phanthy" })
   report.steps.push({
     step: "usage",
@@ -100,7 +80,6 @@ async function main() {
   })
   console.log(`[3/4] 额度：${usage.error ? `error=${usage.error}` : `${(usage.windows ?? []).length} 个窗口`}`)
 
-  // ④ 一次最小推理（max_tokens=16，非流式）
   const body = {
     model: defaultModel,
     max_tokens: MAX_TOKENS,
@@ -135,7 +114,6 @@ async function main() {
   })
   console.log(`[4/4] 推理：HTTP ${res.status} · model=${parsed?.model ?? defaultModel} · ${elapsedMs}ms`)
 
-  // ⑤ 签到：只读，不领取
   const checkin = await plugin.auth.checkin(getAuth, { id: "phanthy" })
   report.steps.push({ step: "checkin", outcome: checkin.outcome, message: checkin.message ?? "" })
   console.log(`[+] 签到：${checkin.outcome}（只读，未领取）`)

@@ -1,5 +1,3 @@
-// tests/phanthy-api.test.mjs —— 云端请求外壳与错误映射（离线，注入 fetch）
-
 import test, { after } from "node:test"
 import assert from "node:assert/strict"
 import { mkdtempSync, rmSync } from "node:fs"
@@ -14,7 +12,6 @@ import { OFFICIAL_APP_VERSION, OFFICIAL_UA } from "../src/http.mjs"
 import { sign as signBytes } from "node:crypto"
 import { generateEd25519KeyPair, importPublicKey, v1Canonical, verifyCanonical } from "../src/proof.mjs"
 
-// 安装记录 / 密钥缓存要落到临时 HOME，绝不碰真实用户目录。
 const home = mkdtempSync(join(tmpdir(), "pw-phanthy-api-"))
 process.env.USERPROFILE = home
 process.env.HOME = home
@@ -45,16 +42,13 @@ test("GET：Bearer + 官方客户端 UA + 超时；不把 magpie 的 UA 透传�
   assert.equal(calls[0].url, `${BASE}/api/oauth/usage`)
   assert.equal(calls[0].init.method, "GET")
   assert.equal(calls[0].init.headers.authorization, "Bearer access-test")
-  // 数据面 UA 与官方桌面端 2.51.0 的 sidecar 一致
   assert.equal(calls[0].init.headers["user-agent"], OFFICIAL_UA)
   assert.equal(calls[0].init.headers["x-phanthy-client-source"], "desktop")
-  // 官方桌面端 2.51.0 的版本/设备指纹头：服务端「用量」页的来源/OS 靠它们
   assert.equal(calls[0].init.headers["x-app"], "cli")
   assert.equal(calls[0].init.headers["x-phanthy-client-version"], OFFICIAL_APP_VERSION)
   assert.ok(calls[0].init.headers["x-phanthy-cli-device"])
   assert.ok(!String(calls[0].init.headers["user-agent"]).startsWith("magpie"))
   assert.ok(calls[0].init.signal, "每个请求都必须带超时 signal")
-  // L-5：跨站 302 会剥掉 authorization，但**会转发** x-desktop-* 签名头
   assert.equal(calls[0].init.redirect, "manual", "数据面不得自动跟随跨站重定向")
 })
 
@@ -86,7 +80,6 @@ test("403 带套餐文案 → plan_required；403 普通权限 → upstream_erro
     (error) =>
       error instanceof ApiError &&
       error.code === "upstream_error" &&
-      // status 原样透传，不改写成 400（§2：403 不杀账号）
       error.status === 403,
   )
 })
@@ -157,7 +150,6 @@ test("带签名头的请求：签的是最终 body 串，签名可用公钥验�
       timestamp: "1767225600000",
       nonce: "NONCE_TEST_0001",
       sign: (canonical) => {
-        // 复算：签名覆盖的必须是**发出去的那串**
         assert.equal(canonical, v1Canonical({
           method: "POST",
           upstreamPath: "/api/oauth/activities/summary",
@@ -207,9 +199,6 @@ test("fetchUsage：401 变成 session_expired（调用方据此标记账号）",
   )
 })
 
-// ── 出口守卫（缺陷 B）：绝对 URL 必须是 BASE 的 https origin，否则一条请求都不发 ──
-
-/** 与 tests/origin.test.mjs 同一矩阵：出口层再验一遍，防止「模块写对了但没接上」 */
 const UNTRUSTED = [
   ["evil 子域", "https://evil.phanthy.com/api/oauth/usage"],
   ["相似域", "https://code.phanthy.com.evil.com/api/oauth/usage"],
@@ -246,8 +235,6 @@ test("出口守卫：可信 origin 的绝对 URL 与相对路径都能发出（�
   assert.equal(abs.calls[0].init.headers.authorization, "Bearer access-test", "守卫不能把凭据丢掉")
 })
 
-// ── L-5：设备注册（真正的写入面）同样不许自动跟随 3xx ──────────────────
-
 test("registerDevice：POST 注册带 redirect: manual —— 签名头不会跟着重定向走", async () => {
   const identity = generateEd25519KeyPair()
   const device = generateEd25519KeyPair()
@@ -276,14 +263,11 @@ test("registerDevice：POST 注册带 redirect: manual —— 签名头不会跟
   assert.equal(calls[0].init.redirect, "manual", "注册写入面也不许自动跟随跨站 3xx")
 })
 
-// ── M-1 文案：缺 inference 公钥 ≠「重跑一次设备注册会补齐」 ────────────
-
 test("M-1 文案：缺 inference 公钥时指向修复/迁移安装记录，而不是假承诺", async () => {
   const identity = generateEd25519KeyPair()
   const account = "legacy-upgrade-record"
   const { saveInstallation } = await import("../src/device-key.mjs")
   const { requestInferenceToken } = await import("../src/phanthy-api.mjs")
-  // 0.2.3 升级现场：已注册（registeredAt 有值）+ accountScope 已写，但只有 identity 一对
   saveInstallation(account, {
     account,
     installationId: "di_legacy_0001",

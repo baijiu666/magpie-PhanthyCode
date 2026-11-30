@@ -1,29 +1,8 @@
 #!/usr/bin/env node
-// 静态近似检查：插件的错误出口是否都带 status + code，且 code 在 ERROR-CODES.md §3 词表里。
-//
-//   node scripts/check-error-codes.mjs [插件目录] [--json]
-//
-// 抓的是**形态**，不是语义；语义最终靠人工评审（见 ERROR-CODES.md §8 验收清单）。
-// 但形态错了，语义基本也错：一个 404 用在「不支持的端点」上，宿主就会去换模型。
-//
-// 规则覆盖（与 ERROR-CODES.md §4 对齐）：
-//   R1 每个 errorResponse 显式带 code
-//   R2 code 只能取 §3 词表  ← 三种形态都要抓：`code: "…"`、`code = "…"`、`return "…"`（code 工厂）
-//   R3 裸 throw new Error 的分布（提示，不判失败）
-//   R4 404 只用于模型不存在
-//   R5 非登录 401 必须带 `X-Magpie-Sign-In: kept`
-//   R6 流式错误帧带 status
-//   R7 message 不许是无信息量的空泛措辞
-//   R8 超时类落 503/504
-//   R9 词表里每个 code 至少有一条测试
-//
-// 词表来源：优先读 `<插件目录>/src/http.mjs` 的 `CODES`（唯一真源），
-// 读不到才退回脚本内置的镜像 —— 三处词表手工同步正是审计 F3 的成因。
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-// §3 词表镜像（读不到 src/http.mjs 时用；加码要改 ERROR-CODES.md 并同步这里）
 const FALLBACK_CODES = [
   "sign_in_required",
   "session_expired",
@@ -43,7 +22,6 @@ const FALLBACK_CODES = [
   "not_implemented",
 ];
 
-/** 从 src/http.mjs 抽出 CODES 的取值（唯一真源） */
 function readCodes(dir) {
   const file = path.join(dir, "src", "http.mjs");
   if (!fs.existsSync(file)) return { codes: FALLBACK_CODES, source: "内置镜像" };
@@ -57,11 +35,9 @@ function readCodes(dir) {
 
 const MODELISH = /模型|model|ModelNotFound|reasoning|embedding/i;
 const ENDPOINTISH = /端点|endpoint|不支持|unsupported|not_found|Not Found/i;
-/** 无信息量的 message（R7）：单独出现等于什么都没说 */
 const VAGUE_MESSAGE =
   /^(?:服务异常|系统异常|系统错误|出错了|未知错误|上游错误|请求失败|AI服务异常|error|failed|unknown error|oops)$/i;
 
-/** 当前扫描用的词表（scanErrorCodes 每次按目标目录重读，见 readCodes） */
 let CODES_SET = new Set(FALLBACK_CODES);
 
 function fail(msg) {
@@ -87,7 +63,6 @@ function targets(dir) {
   return out;
 }
 
-/** 测试文件（R9 用）：tests/**\/*.test.mjs */
 function testFiles(dir) {
   const out = [];
   const root = path.join(dir, "tests");
@@ -103,7 +78,6 @@ function testFiles(dir) {
   return out;
 }
 
-// 从左括号位置找到配对的右括号（跳过字符串）
 function matchParen(src, openIdx) {
   let depth = 0;
   let quote = "";
@@ -153,7 +127,6 @@ function lineOf(src, idx) {
   return src.slice(0, idx).split("\n").length;
 }
 
-/** 某个规则在这个文件里已经失败了几次（R1 的通过文案不能恒真） */
 function failuresIn(results, rule) {
   return results.filter((r) => r.rule === rule && !r.ok).length;
 }
@@ -169,7 +142,6 @@ function nearestFn(src, idx) {
   return last ? (last[1] || last[2]) : "(顶层)";
 }
 
-// 注释里的 404 / code 字样不算（「user/info 等全是 404」这种说明性文字）
 function isCommentLine(src, idx) {
   const start = src.lastIndexOf("\n", idx) + 1;
   const line = src.slice(start, src.indexOf("\n", idx) === -1 ? src.length : src.indexOf("\n", idx)).trim();
@@ -180,7 +152,6 @@ function checkFile(file, src) {
   const results = [];
   const rel = path.basename(file);
 
-  // ── R1 / R2：errorResponse 的 code 参数 ─────────────────────────────
   const calls = [...src.matchAll(/\berrorResponse\s*\(/g)];
   for (const m of calls) {
     const open = m.index + m[0].length - 1;
@@ -205,8 +176,6 @@ function checkFile(file, src) {
         });
       }
     }
-    // ── R4：只有「错误出口上的 404」才检查 ──────────────────────────
-    // 本地回调服务器 reply(404) 之类不是 magpie 的 chat 通道，不在此列。
     const whole = args.join(" ");
     const ctx = src.split("\n").slice(ln - 2, ln + 2).join(" ");
     if (/\b404\b/.test(whole) && ENDPOINTISH.test(ctx) && !MODELISH.test(ctx)) {
@@ -220,12 +189,6 @@ function checkFile(file, src) {
     results.push({ rule: "R1", ok: true, file: rel, line: 0, message: `errorResponse 调用 ${calls.length} 处，均带 code 参数` });
   }
 
-  // ── R2：三种 code 形态（审计 F3：只认 `code: "…"` 时，`return "…"` 整类逃逸）──
-  //   ① `code: "x"` / `code = "x"`（**必须**是 magpie 错误出口的上下文：
-  //      `new ApiError(...)` / `errorResponse(...)` / 错误帧 `error: { ... }`；
-  //      独立 Error 子类上的 `this.code = "…"` 不是宿主读的 code，不在此列）
-  //   ② `return "x"`（code 工厂函数）
-  //   ③ `new Set([...])`（词表白名单，且集合本身与 code 有关）
   const isMagpieCodeSite = (src, index) => {
     const ctx = src.slice(Math.max(0, index - 320), index);
     if (/\bthis\.code\s*[:=]\s*$/.test(ctx.slice(-24))) return false;
@@ -242,7 +205,6 @@ function checkFile(file, src) {
     }
   }
 
-  // ③ 词表白名单初始化：只认集合名或同段文字里出现 code 的那个
   for (const m of src.matchAll(/\bnew Set\s*\(\s*\[[^\]]{0,400}?\]/g)) {
     const block = m[0];
     if (!/code/i.test(block)) continue;
@@ -256,8 +218,6 @@ function checkFile(file, src) {
     }
   }
 
-  // ② `return "x"`：只有所在函数是 code 工厂（名字带 code）才算 code，避免把
-  //    普通字符串返回值（如遗留的 `return "quota_exhausted"`）误判成别的语义。
   for (const m of src.matchAll(/\breturn\s+["'`]([a-z0-9_]+)["'`]/g)) {
     if (isCommentLine(src, m.index)) continue;
     const fn = nearestFn(src, m.index);
@@ -270,10 +230,6 @@ function checkFile(file, src) {
     }
   }
 
-  // ── R5：非登录 401 必须带 `X-Magpie-Sign-In: kept` ─────────────────
-  //  判定口径：这个文件里既出现 401 的分类，又是「把上游响应交给宿主」的出口
-  //  （`return res`），就必须有一条 kept 分支。真正的错误出口在 src/http.mjs 的
-  //  errorResponse（允许用 `signIn: "kept"`）。
   if (/\b401\b/.test(src) && /\breturn\s+res\b/.test(src) && !/x-magpie-sign-in/i.test(src)) {
     results.push({
       rule: "R5", ok: false, file: rel, line: lineOf(src, src.search(/\b401\b/)),
@@ -283,7 +239,6 @@ function checkFile(file, src) {
     results.push({ rule: "R5", ok: true, file: rel, line: 0, message: "401/403 的非登录分支带 `x-magpie-sign-in: kept`" });
   }
 
-  // ── R7：message 不许是无信息量的空泛措辞 ────────────────────────────
   for (const m of src.matchAll(/(?:errorResponse|new ApiError)\s*\(\s*(["'`])([\s\S]{0,80}?)\1/g)) {
     if (isCommentLine(src, m.index)) continue;
     const text = m[2].trim();
@@ -295,7 +250,6 @@ function checkFile(file, src) {
     }
   }
 
-  // ── R6：SSE 错误帧必须带 status ────────────────────────────────────
   for (const m of src.matchAll(/type\s*:\s*["'`]upstream_error["'`]/g)) {
     const window = src.slice(m.index, m.index + 260);
     if (!/\bstatus\b/.test(window)) {
@@ -306,7 +260,6 @@ function checkFile(file, src) {
     }
   }
 
-  // ── R8：超时类不许落 502 ───────────────────────────────────────────
   for (const m of src.matchAll(/\b(?:timeout|idle|deadline|wallclock)\b/gi)) {
     const ln = lineOf(src, m.index);
     const ctx = src.split("\n").slice(ln - 1, ln + 2).join(" ");
@@ -318,7 +271,6 @@ function checkFile(file, src) {
     }
   }
 
-  // ── R3 提示：裸 throw new Error 的分布 ─────────────────────────────
   const naked = [...src.matchAll(/throw\s+new\s+Error\s*\(/g)];
   if (naked.length) {
     const fns = [...new Set(naked.map((m) => nearestFn(src, m.index)))];
@@ -331,7 +283,6 @@ function checkFile(file, src) {
   return results;
 }
 
-// 供 scripts/check.mjs 集成调用（同一个扫描，不重复实现）
 export function scanErrorCodes(dir) {
   if (!fs.existsSync(dir)) return [];
   const files = targets(dir);
@@ -341,8 +292,6 @@ export function scanErrorCodes(dir) {
   const all = [];
   for (const file of files) all.push(...checkFile(file, fs.readFileSync(file, "utf8")));
 
-  // 规则覆盖必须可见（审计 F15：只在有命中时记录，输出里就只看得到 R1/R3，
-  // 看起来像「其余规则不存在」）。没有命中的规则补一条「无命中」的通过记录。
   const RULE_LABEL = {
     R2: "code 全在词表内（code 字段 / return / 白名单三种形态）",
     R4: "404 没有用在「不支持的端点」上",
@@ -356,10 +305,6 @@ export function scanErrorCodes(dir) {
     }
   }
 
-  // ── R9：词表里每个 code 至少有一条测试 ──────────────────────────────
-  // 判据：该 code 的字符串字面量在 tests/ 里出现过（不要求特定断言形态，
-  // 断言语义由测试本身负责）。`audit_blocked` 这类「有词表没产出」的项
-  // 既往漏网（审计 F17），这里直接点名缺哪些。
   const tests = testFiles(dir);
   if (tests.length) {
     const blob = tests.map((f) => fs.readFileSync(f, "utf8")).join("\n");

@@ -1,7 +1,3 @@
-// scripts/probe-rewards.mjs —— 看签到/奖励接口到底给不给我们 credit 与 streak
-//
-// 只读。用来确认 `auth.checkin` 的 `done` 分支能填哪两个字段（HOOKS 二）。
-
 import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
 
@@ -13,7 +9,7 @@ if (!access) {
   process.exit(2)
 }
 
-const H = {
+const HEADERS = {
   authorization: `Bearer ${access}`,
   "user-agent": "phanthy-code-cli/2.51.0",
   "x-phanthy-client-source": "desktop",
@@ -24,7 +20,7 @@ for (const path of ["/api/work/rewards?limit=5", "/api/work/daily-login", "/api/
   console.log(`======== GET ${path} ========`)
   let res
   try {
-    res = await fetch(`https://code.phanthy.com${path}`, { headers: H })
+    res = await fetch(`https://code.phanthy.com${path}`, { headers: HEADERS })
   } catch (error) {
     console.log(`  网络错误: ${error.message}`)
     console.log("")
@@ -47,7 +43,6 @@ for (const path of ["/api/work/rewards?limit=5", "/api/work/daily-login", "/api/
     console.log(JSON.stringify(json.rewards[0], null, 2).split("\n").map((l) => "    " + l).join("\n"))
   }
 
-  // 找所有可能的「给多少积分」「连续多少天」字段
   const found = []
   const walk = (o, path2, depth) => {
     if (depth > 5 || !o || typeof o !== "object") return

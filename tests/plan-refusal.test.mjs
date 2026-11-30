@@ -1,13 +1,3 @@
-// tests/plan-refusal.test.mjs —— 「模型不在套餐内」不能被当成「积分用尽」（离线）
-//
-// 视频评论区反馈的现场：账号积分到账、模型目录 14 条，一发请求却「模型不可用」。
-// 根因是上游把「套餐不含该模型」也塞进 402/403，正文才分得出来：
-//   · model_not_allowed / not allowed for this plan → 404（只搁置这个模型）
-//   · plan_required / missing_or_expired_plan      → 403（套餐问题，不杀账号）
-//   · insufficient_credits                         → 402（积分真的用尽）
-// 官方桌面端同判据（App-Y9eSJNhB.js：402 且 businessErrorCode !== insufficient_credits
-// 也按套餐处理）。loader 不分类时，magpie 见 402 就当整个账号没额度。
-
 import test, { after, beforeEach } from "node:test"
 import assert from "node:assert/strict"
 import { mkdtempSync, rmSync } from "node:fs"
@@ -30,7 +20,6 @@ beforeEach(() => _resetInflight())
 
 const AUTH = { type: "oauth", access: "access-test" }
 
-/** 已就绪的安装记录：loader 不再走注册链，直接发上游请求 */
 function readyInstallation(account) {
   const identity = generateEd25519KeyPair()
   const device = generateEd25519KeyPair()

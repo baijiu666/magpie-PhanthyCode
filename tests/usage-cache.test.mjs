@@ -1,7 +1,3 @@
-// tests/usage-cache.test.mjs —— 额度读取缓存
-//
-// 全部离线：compute 是注入的假函数，时间也是注入的。
-
 import test from "node:test"
 import assert from "node:assert/strict"
 
@@ -17,7 +13,6 @@ function deferred() {
   return { promise, resolve, reject }
 }
 
-// 只排空 promise 微任务，不依赖真实时间；deferred 的后续链也能完整落地。
 async function settle() {
   for (let i = 0; i < 8; i += 1) await Promise.resolve()
 }
@@ -168,14 +163,12 @@ test("readSWR 后台失败记 failTtlMs，三次 stale 读取只算一次且过�
   assert.equal(cache.pending, 0)
   assert.equal(calls, 1)
 
-  // 后台任务已失败落地；failTtlMs 内继续返回旧成功值，不能重复触发失败计算。
   assert.equal(await cache.readSWR("s", compute), oldValue)
   assert.equal(await cache.readSWR("s", compute), oldValue)
   await settle()
   assert.equal(calls, 1)
   assert.equal(cache.pending, 0)
 
-  // 失败 TTL 过期后才允许刷新；本次仍先给 stale，成功后替换旧值。
   at = 26
   const newValue = { version: "new" }
   let retries = 0

@@ -14,7 +14,6 @@ import {
 } from "../src/status.mjs"
 import { isLoginBroken } from "../src/http.mjs"
 
-/** 直接给 body 访问和读取方法计数，不把运行时的底层流预取算成改写读流 */
 function streamedResponse(status, text) {
   const response = new Response(text, { status })
   let pulls = 0

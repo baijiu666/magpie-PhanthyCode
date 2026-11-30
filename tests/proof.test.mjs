@@ -1,10 +1,3 @@
-// tests/proof.test.mjs —— 三条 canonical + ed25519 签名（离线，不联网）
-//
-// 黄金值来自原始字节的复算（不看渲染，只看 hex）：
-//   · `_up_\dist\assets\App-Y9eSJNhB.js` @101092 / @101391：device 与 v1 都是 LF；
-//   · `claude-sidecar.exe` @99904271（`rw8` 里的 `desktop-inference-v2`）同样 LF。
-// 三条 canonical 全部 LF 连接 —— 改了拼装顺序/分隔符，这组断言会立刻红。
-
 import test from "node:test"
 import assert from "node:assert/strict"
 
@@ -98,7 +91,6 @@ test("inference canonical 用 LF 连接，12 段，METHOD 转大写，缺项保�
   assert.equal(parts[0], INFERENCE_PREFIX)
   assert.equal(parts[1], "POST")
   assert.equal(parts[2], "/v1/messages")
-  // 后四段缺项写空串，但分隔符不能省
   assert.deepEqual(parts.slice(-4), ["req_test_0001", "", "", ""])
 })
 

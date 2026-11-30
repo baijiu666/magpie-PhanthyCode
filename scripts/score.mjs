@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-// 80 分评分卡 —— 可执行版。规则见 SCORING.md。
-//
-//   node scripts/score.mjs                # 给自己打分（当前目录）
-//   node scripts/score.mjs ../my-plugin   # 给别的仓库打分
-//   node scripts/score.mjs --json         # 机器可读
-//
-// 退出码：0 = ≥80 分（可以发布），1 = <80 分。
-//
-// 它只算「能自动算的」：A 合规 / B 测试 / D 说明书。
-// C 语义 与 E 发布算不了 —— 输出里明确标「待人工」，并列出判据，
-// 绝不用「看起来没问题」凑分。
 
 import { readFileSync, existsSync, readdirSync } from "node:fs"
 import { join, resolve } from "node:path"
@@ -29,10 +18,6 @@ function section(key, title, points, got, detail) {
   rows.push({ key, title, points, got, detail })
 }
 
-// ── A · 合规（40）────────────────────────────────────────────────────
-
-// 优先用目标仓库自己的检查器；没有就用评分器自带的那份
-// （这样「从零做的插件」也能被评分，而不是因为没带 scripts/ 直接 0 分）
 const checkPath = [join(ROOT, "scripts/check.mjs"), join(import.meta.dirname ?? new URL(".", import.meta.url).pathname, "check.mjs")].find(existsSync)
 let checkOk = false
 let checkDetail = ""
@@ -55,8 +40,6 @@ if (!checkPath) {
   }
 }
 if (!rows.some((r) => r.key === "A")) section("A", "合规", 40, 0, checkDetail)
-
-// ── B · 测试（10）────────────────────────────────────────────────────
 
 const testsDir = join(ROOT, "tests")
 let bGot = 0
@@ -81,8 +64,6 @@ if (existsSync(testsDir)) {
 }
 section("B", "测试", 10, bGot, bDetail)
 
-// ── C · 语义（25）—— 算不了，只列判据 ───────────────────────────────
-
 const cItems = [
   ["C1", "config.models 有内容（静态占位也算）"],
   ["C2", "usage.used 是有限数字；aside 窗口不塞 amount/limit"],
@@ -92,12 +73,9 @@ const cItems = [
 ]
 rows.push({ key: "C", title: "语义（待人工，每项 5 分）", points: 25, got: null, detail: cItems })
 
-// ── D · 说明书（15）──────────────────────────────────────────────────
-
 let d = 0
 const dDetail = []
 
-// D1 · README 结构（6）：模板九段里的关键段落到齐 + 有实质长度
 {
   const p = join(ROOT, "README.md")
   if (!existsSync(p)) {
@@ -119,7 +97,6 @@ const dDetail = []
   }
 }
 
-// D2 · CHANGELOG（4）—— 「有没有当前版本」已由 check.mjs 查，这里只查内容够不够实
 {
   const p = join(ROOT, "CHANGELOG.md")
   if (!existsSync(p)) dDetail.push("D2 0/4：没有 CHANGELOG.md")
@@ -132,7 +109,6 @@ const dDetail = []
   }
 }
 
-// D3 · registry-entry（3）
 {
   const pkg = readPkg()
   const p = join(ROOT, "registry-entry.json")
@@ -153,7 +129,6 @@ const dDetail = []
   }
 }
 
-// D4 · README 讲清签入（2）
 {
   const p = join(ROOT, "README.md")
   if (!existsSync(p)) dDetail.push("D4 0/2：没有 README.md")
@@ -165,8 +140,6 @@ const dDetail = []
   }
 }
 section("D", "说明书", 15, d, dDetail)
-
-// ── E · 发布（10）—— 算不了，只列判据 ───────────────────────────────
 
 rows.push({
   key: "E", title: "发布（待人工，4+3+3）", points: 10, got: null,
@@ -185,7 +158,6 @@ function readPkg() {
   }
 }
 
-/** npm 上的包名：显示名 ≠ 包名时藏在 publish 脚本的 PUBLISH_AS 里。 */
 function publishAsName(pkg) {
   for (const rel of ["scripts/publish-npm.mjs", "publish-npm.mjs"]) {
     const file = join(ROOT, rel)
@@ -199,14 +171,11 @@ function publishAsName(pkg) {
 
 const PLACEHOLDER_MARKERS = ["未命名", "Unnamed", "TODO"]
 
-// ── 身份门：模板原样不算分 ────────────────────────────────────────────
-
 const idPkg = readPkg()
 let idRe = null
 try {
   idRe = JSON.parse(readFileSync(join(ROOT, "registry-entry.json"), "utf8"))
 } catch {}
-// 常量可能按 AGENTS 第五节的建议放在 src/ 里（index.mjs 只装配），所以入口和 src 一起找
 function readTree(dir) {
   let out = ""
   if (!existsSync(dir)) return out
@@ -241,8 +210,6 @@ const gate = {
 }
 const gateOk = Object.values(gate).every(Boolean)
 
-// ── 输出 ──────────────────────────────────────────────────────────────
-
 const autoMax = rows.filter((r) => r.got !== null).reduce((s, r) => s + r.points, 0)
 const autoGot = rows.filter((r) => r.got !== null).reduce((s, r) => s + r.got, 0)
 
@@ -251,30 +218,30 @@ if (jsonMode) {
   process.exit(gateOk && autoGot >= 55 ? 0 : 1)
 }
 
-const C = { bold: "\x1b[1m", dim: "\x1b[2m", green: "\x1b[32m", red: "\x1b[31m", yellow: "\x1b[33m", reset: "\x1b[0m" }
-const mark = (got, points) => (got === null ? `${C.yellow}待人工${C.reset}` : got >= points ? `${C.green}${got}${C.reset}/${points}` : `${C.red}${got}/${points}`)
+const COLORS = { bold: "\x1b[1m", dim: "\x1b[2m", green: "\x1b[32m", red: "\x1b[31m", yellow: "\x1b[33m", reset: "\x1b[0m" }
+const mark = (got, points) => (got === null ? `${COLORS.yellow}待人工${COLORS.reset}` : got >= points ? `${COLORS.green}${got}${COLORS.reset}/${points}` : `${COLORS.red}${got}/${points}`)
 
-console.log(`\n${C.bold}80 分评分卡 · ${ROOT}${C.reset}\n`)
-console.log(`  ${C.bold}身份门${C.reset}  ${gateOk ? `${C.green}通过${C.reset}` : `${C.red}未通过 —— 总分封顶 60${C.reset}`}`)
+console.log(`\n${COLORS.bold}80 分评分卡 · ${ROOT}${COLORS.reset}\n`)
+console.log(`  ${COLORS.bold}身份门${COLORS.reset}  ${gateOk ? `${COLORS.green}通过${COLORS.reset}` : `${COLORS.red}未通过 —— 总分封顶 60${COLORS.reset}`}`)
 for (const [k, v] of Object.entries(gate)) {
-  console.log(`      ${v ? `${C.green}✓${C.reset}` : `${C.red}✗${C.reset}`} ${k}`)
+  console.log(`      ${v ? `${COLORS.green}✓${COLORS.reset}` : `${COLORS.red}✗${COLORS.reset}`} ${k}`)
 }
 console.log("")
 for (const r of rows) {
-  console.log(`  ${C.bold}${r.key} · ${r.title}${C.reset}  ${mark(r.got, r.points)}`)
+  console.log(`  ${COLORS.bold}${r.key} · ${r.title}${COLORS.reset}  ${mark(r.got, r.points)}`)
   const lines = Array.isArray(r.detail) ? r.detail : [r.detail]
   for (const line of lines) {
-    if (Array.isArray(line)) console.log(`      ${C.dim}${line[0]}${C.reset}  ${line[1]}`)
-    else if (line) console.log(`      ${C.dim}${line}${C.reset}`)
+    if (Array.isArray(line)) console.log(`      ${COLORS.dim}${line[0]}${COLORS.reset}  ${line[1]}`)
+    else if (line) console.log(`      ${COLORS.dim}${line}${COLORS.reset}`)
   }
 }
 
-console.log(`\n  ${C.bold}自动分：${gateOk ? autoGot : Math.min(autoGot, 60)} / ${autoMax}${C.reset}${C.dim}（C 25 + E 10 待人工）${C.reset}`)
-console.log(`  ${C.dim}80 分线 = 身份门通过 + 自动分 ≥ 55 + C 拿满 25${C.reset}`)
-console.log(`  ${C.dim}自动分满分 65：A 40 + B 10 + D 15${C.reset}\n`)
+console.log(`\n  ${COLORS.bold}自动分：${gateOk ? autoGot : Math.min(autoGot, 60)} / ${autoMax}${COLORS.reset}${COLORS.dim}（C 25 + E 10 待人工）${COLORS.reset}`)
+console.log(`  ${COLORS.dim}80 分线 = 身份门通过 + 自动分 ≥ 55 + C 拿满 25${COLORS.reset}`)
+console.log(`  ${COLORS.dim}自动分满分 65：A 40 + B 10 + D 15${COLORS.reset}\n`)
 
 const ok = gateOk && autoGot >= 55
-console.log(ok ? `  ${C.green}✓ 自动分已过线 —— 接着把 C 的 5 项逐条找判据${C.reset}\n`
-               : !gateOk ? `  ${C.red}✗ 这是模板原样，不是你的插件 —— 先改 name / repository / registry-entry${C.reset}\n`
-               : `  ${C.red}✗ 自动分没过线 —— 先补 A/B/D，别急着看 C${C.reset}\n`)
+console.log(ok ? `  ${COLORS.green}✓ 自动分已过线 —— 接着把 C 的 5 项逐条找判据${COLORS.reset}\n`
+               : !gateOk ? `  ${COLORS.red}✗ 这是模板原样，不是你的插件 —— 先改 name / repository / registry-entry${COLORS.reset}\n`
+               : `  ${COLORS.red}✗ 自动分没过线 —— 先补 A/B/D，别急着看 C${COLORS.reset}\n`)
 process.exit(ok ? 0 : 1)

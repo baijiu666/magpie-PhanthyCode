@@ -1,6 +1,3 @@
-// scripts/probe-endpoints.mjs —— 逐个打数据面端点，打印**原始**响应（脱敏）
-// 用法：node scripts/probe-endpoints.mjs [usage|rewards|profile|models|all]
-
 import { readImportedAccess } from "../src/local-import.mjs"
 import { fingerprint } from "../src/credential.mjs"
 

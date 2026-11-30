@@ -23,8 +23,6 @@ test("isAuthFailure 对 401 保持登录语义，但不再把所有 403 当失�
   assert.equal(isAuthFailure(new ApiError("model unavailable", { status: 404 })), false)
 })
 
-// ── get() 的出口守卫：凭据只会发到 BASE 的 https origin ────────────────────
-
 function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
 }
@@ -67,7 +65,6 @@ test("get()：相对路径按 BASE 解析；可信绝对 URL 原样发出并带 
   await get("/api/oauth/usage", { access: "access-test" }, { fetchImpl: rel.fetchImpl })
   assert.equal(rel.calls[0].url, `${BASE}/api/oauth/usage`)
   assert.equal(rel.calls[0].init.headers.authorization, "Bearer access-test")
-  // L-5：跨站 302 时 undici 会剥掉 authorization、但**会转发**签名头 —— 不许自动跟随
   assert.equal(rel.calls[0].init.redirect, "manual", "数据面不得自动跟随跨站重定向")
 
   const abs = recorder()

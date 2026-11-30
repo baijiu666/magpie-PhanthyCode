@@ -1,21 +1,9 @@
-// 邀请源策略 + 本地缓存的语义锁。
-//
-// 这块全是「写错不报错、用户看不出」的类型：
-//   · 自动源跟错了账号 → 新号注册挂到一个旧号名下，上级奖励给了别人，界面一切正常；
-//   · 首选没码时偷偷换了别的账号 → 邀请人不是你选的那个人，同样没有任何报错；
-//   · 自动派生的码写进了预留文件 → 用户自己填的那条链接被覆盖，链尾兜底没了；
-//   · 每账号的码共用一个键 → 第二个账号进来就串号，A 的码挂到 B 名下。
-// 所以每一条都单独钉死。
-//
-// 全部离线：HOME / USERPROFILE 重定向到 mkdtemp，不碰真实 ~/.cache，也不发任何请求。
-
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-// 隔离 HOME：缓存写在 ~/.cache/magpie 下，不能污染真实目录
 const sandbox = mkdtempSync(join(tmpdir(), "scaffold-invite-source-"))
 process.env.HOME = sandbox
 process.env.USERPROFILE = sandbox
@@ -26,7 +14,6 @@ const { createInviteStore } = await import("../src/invite.mjs")
 const CACHE = join(sandbox, ".cache", "magpie")
 mkdirSync(CACHE, { recursive: true })
 
-/** 合法长码（白名单字符，且不是「人类可读短码」形状） */
 const CODE_A = "AAAAlo1ngCo2de3AAAABBBB"
 const CODE_B = "BBBBlo1ngCo2de3BBBBBBBB"
 const CODE_C = "CCCCLo1ngCo2de3CCCCCCCC"
@@ -34,16 +21,11 @@ const SHARE_A = `https://code.phanthy.com/r/${CODE_A}`
 
 const textOf = (file) => readFileSync(file, "utf8")
 
-// ═══════════════════════════════════════════════════════════════════
-// 1. 邀请链接解析：只认官方 /r/<code> 与裸长码
-// ═══════════════════════════════════════════════════════════════════
-
 test("parseInviteShareCode：完整官方链接 / /r/ 路径 / 裸长码，一律归一成白名单 code", () => {
   const cases = [
     [`https://code.phanthy.com/r/${CODE_A}`, CODE_A, "url"],
     [`  https://code.phanthy.com/r/${CODE_A}  `, CODE_A, "url"],
     ["https://code.phanthy.com/r/abc123", "abc123", "url"],
-    // 分享按钮复制出来的链接常带跟踪参数：origin 已校验，query 不影响 code
     ["https://code.phanthy.com/r/abc123?from=share", "abc123", "url"],
     ["https://code.phanthy.com/r/abc123#x", "abc123", "url"],
     ["/r/abc123", "abc123", "path"],
@@ -85,9 +67,6 @@ test("parseInviteShareCode：别的 origin / 非 https / 协议相对 / userinfo
 })
 
 test("parseInviteShareCode：短码不再按形状拒绝（形状只判一次）/ 凭据与 state 一律拒绝", () => {
-  // ⚠ 以前这里会把「人类可读短码」按形状拒掉；那套判定和 `referrals` / `referralShareUrl`
-  //   分叉，导致上游回一张 `AB12-CD34-EF56` 形状的码时「采集成功、磁盘上没有码」。
-  //   现在形状只判一次（与 referrals 同一口径），可用性交给 `/r/` 的真实结果。
   for (const code of ["abcd-efgh-jk23", "ABCD-EFGH-JK23", "AB-CD-EF"]) {
     const v = parseInviteShareCode(code)
     assert.equal(v.ok, true, `应当接受：${code}`)
@@ -97,10 +76,7 @@ test("parseInviteShareCode：短码不再按形状拒绝（形状只判一次）
   }
 
   const cases = [
-    // referral_state：按链接即时签发的短期令牌，不是邀请码
     ["rs1.AAAA.BBBB", "credential"],
-    // JWT：三段点分。运行时拼接 —— 公开仓库里不留「看起来像真凭据」的字面量，
-    // 运行时仍是合法 JWT 形状，被拒的语义不变。
     [["eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiIxIn0", "PLACEHOLDER-SIGNATURE"].join("."), "credential"],
     ["di_abcdefghijklmnopqrstuvwxyz", "credential"],
     ["Bearer abcdefghijklmnop", "credential"],
@@ -116,13 +92,11 @@ test("parseInviteShareCode：短码不再按形状拒绝（形状只判一次）
 
 test("parseInviteShareCode：路径 / 空白 / 超长 / 非白名单字符一律 invalid_code", () => {
   const cases = [
-    // 空 / 非字符串
     ["", "empty"],
     [null, "empty"],
     [undefined, "empty"],
     [123, "empty"],
     ["   ", "empty"],
-    // 字符 / 形状不对
     ["abc def", "invalid_code"],
     ["abc/def", "invalid_code"],
     ["../etc/passwd", "invalid_code"],
@@ -145,15 +119,10 @@ test("parseInviteShareCode：路径 / 空白 / 超长 / 非白名单字符一律
   }
 })
 
-// ═══════════════════════════════════════════════════════════════════
-// 2. 账号索引：firstSeenAt 只写一次
-// ═══════════════════════════════════════════════════════════════════
-
 test("noteAccount：firstSeenAt 只写一次，重登旧号不改它（否则自动源会被旧号抢走）", () => {
   const s = createInviteSourceStore("zzsrc-first-seen")
   s.noteAccount({ uid: "u1", accountScope: "scope-1", accountId: "旧的显示名", at: 1_000 })
   s.noteAccount({ uid: "u2", accountScope: "scope-2", accountId: "新号", at: 2_000 })
-  // 重登旧号：时间更晚，但 firstSeenAt 必须留在 1000
   s.noteAccount({ uid: "u1", accountScope: "scope-1", accountId: "改名后", at: 9_000 })
 
   const accounts = s.readAccounts()
@@ -163,7 +132,6 @@ test("noteAccount：firstSeenAt 只写一次，重登旧号不改它（否则自
   assert.equal(accounts.u1.accountScope, "scope-1")
   assert.equal(accounts.u2.firstSeenAt, 2_000)
 
-  // 「最新」仍是 u2：重登旧号不许把下一次注册挂到旧号名下
   s.saveCode({ uid: "u1", code: CODE_A, at: 1_000 })
   s.saveCode({ uid: "u2", code: CODE_B, at: 2_000 })
   assert.equal(s.resolve({ preferFirst: false }).uid, "u2")
@@ -177,17 +145,12 @@ test("noteAccount：空 uid 不写、不建账号（uid 必须是 metadata.userI
   assert.deepEqual(s.readAccounts(), {})
 })
 
-// ═══════════════════════════════════════════════════════════════════
-// 3. 选择算法：off = 最新（没码往前退），on = 首选（没码就 reserved）
-// ═══════════════════════════════════════════════════════════════════
-
 test("resolve：off = 最新首次见到的账号；它没码就退回上一个有码的账号", () => {
   const s = createInviteSourceStore("zzsrc-off")
   s.noteAccount({ uid: "older", accountScope: "scope-old", accountId: "旧号", at: 1_000 })
   s.saveCode({ uid: "older", code: CODE_A, at: 1_000 })
   s.noteAccount({ uid: "newer", accountScope: "scope-new", accountId: "新号", at: 2_000 })
 
-  // 最新那个还没有码 → 用上一个可用的，而不是「不带邀请」
   const first = s.resolve({ preferFirst: false })
   assert.equal(first.kind, "latest")
   assert.equal(first.uid, "older")
@@ -197,7 +160,6 @@ test("resolve：off = 最新首次见到的账号；它没码就退回上一个�
   assert.equal(first.accountId, "旧号")
   assert.equal(first.reason, "")
 
-  // 最新那个拿到码 → 立刻跟过去
   s.saveCode({ uid: "newer", code: CODE_B, at: 2_000 })
   const second = s.resolve({ preferFirst: false })
   assert.equal(second.kind, "latest")
@@ -217,9 +179,7 @@ test("resolve：off 跳过 eligible===false 的账号（死号不参与），仍
   assert.equal(v.uid, "older")
   assert.equal(v.code, CODE_A)
 
-  // 判死的那条码还在磁盘上，但绝不会被选中
   assert.equal(s.readCode("newer").code, CODE_B)
-  // 资格恢复后又能被选中
   s.markEligibility({ uid: "newer", eligible: true })
   assert.equal(s.resolve({ preferFirst: false }).uid, "newer")
 })
@@ -257,10 +217,8 @@ test("resolve：首选没码 → 只回 reserved，绝不静默换别的账号",
   assert.equal(v.accountScope, "")
   assert.equal(v.accountId, "")
   assert.equal(v.reason, "preferred_no_code")
-  // 关键：不是 old 的码
   assert.notEqual(v.code, CODE_A)
 
-  // 连预留码都没有 → 空，而不是「借」old 的码
   const none = s.resolve({ preferFirst: true, preferredUid: "preferred" })
   assert.equal(none.kind, "none")
   assert.equal(none.code, "")
@@ -299,7 +257,6 @@ test("resolve：什么都没有 → 空（不抛、不造码），off 时才落�
   assert.equal(empty.shareUrl, "")
   assert.equal(empty.reason, "no_account_code")
 
-  // 有预留链接（含完整 URL 形态）→ 兜底
   const v = s.resolve({ preferFirst: false, reservedCode: `  ${SHARE_A}  ` })
   assert.equal(v.kind, "reserved")
   assert.equal(v.code, CODE_A)
@@ -309,7 +266,6 @@ test("resolve：什么都没有 → 空（不抛、不造码），off 时才落�
 
 test("resolve：短码可当预留源（形状只判一次）；别的 origin / 空格仍然 reserved_unusable", () => {
   const s = createInviteSourceStore("zzsrc-reserved-bad")
-  // 短码现在是合法码（与 referrals 同一口径）
   const ok = s.resolve({ preferFirst: false, reservedCode: "abcd-efgh-jk23" })
   assert.equal(ok.kind, "reserved")
   assert.equal(ok.code, "abcd-efgh-jk23")
@@ -334,10 +290,6 @@ test("resolve：返回形状固定（调用方不必猜字段）", () => {
   assert.equal(v.shareUrl, SHARE_A)
 })
 
-// ═══════════════════════════════════════════════════════════════════
-// 4. 预留值不许被自动派生覆盖
-// ═══════════════════════════════════════════════════════════════════
-
 test("预留码不被自动派生覆盖：本模块只写 accounts / code，绝不碰 <prefix>-invite.json", () => {
   const prefix = "zzsrc-reserved"
   const reserved = createInviteStore(prefix)
@@ -352,24 +304,17 @@ test("预留码不被自动派生覆盖：本模块只写 accounts / code，绝�
   s.resolve({ preferFirst: false })
   s.resolve({ preferFirst: false, reservedCode: "abcd-efgh-jk23" })
 
-  // 逐字节不变，读出来还是用户自己填的那条
   assert.deepEqual(readFileSync(reserved.file), before)
   assert.equal(reserved.read(), "RESERVEDcodeA1")
 
-  // 本模块自己的文件就那两个命名，没有第三种
   const mine = readdirSync(CACHE).filter((n) => n.startsWith(`${prefix}-`) && n !== `${prefix}-invite.json`)
   for (const name of mine) {
     assert.match(name, new RegExp(`^${prefix}-invite-(?:accounts|code-[A-Za-z0-9_-]{1,64})\\.json$`), name)
   }
 })
 
-// ═══════════════════════════════════════════════════════════════════
-// 5. 每账号一个文件：换账号不串码
-// ═══════════════════════════════════════════════════════════════════
-
 test("saveCode / readCode：按 uid 隔离；同显示名不同 uid 也不撞", () => {
   const s = createInviteSourceStore("zzsrc-isolate")
-  // accountId 只是显示名（会打码、可重名），绝不能作键
   s.noteAccount({ uid: "uid-1", accountScope: "scope-1", accountId: "138****8000", at: 1_000 })
   s.noteAccount({ uid: "uid-2", accountScope: "scope-2", accountId: "138****8000", at: 2_000 })
 
@@ -382,7 +327,6 @@ test("saveCode / readCode：按 uid 隔离；同显示名不同 uid 也不撞", 
   assert.notEqual(s.codeFile("uid-1"), s.codeFile("uid-2"))
   assert.equal(s.readCode("uid-3"), null)
 
-  // 索引只放身份与时间，不放码
   const index = textOf(s.indexFile)
   assert.ok(!index.includes(CODE_A))
   assert.ok(!index.includes(CODE_B))
@@ -399,14 +343,9 @@ test("文件名不承载 uid 的危险字符（不许路径穿越、不许落盘
   const names = readdirSync(CACHE).filter((n) => n.startsWith("zzsrc-safe-name-invite-code-"))
   assert.equal(names.length, 1)
   assert.match(names[0], /^zzsrc-safe-name-invite-code-[A-Za-z0-9_-]{1,64}\.json$/)
-  // 换个进程也能读回同一个账号
   assert.equal(s.readCode(weird).code, CODE_A)
   assert.ok(!existsSync(join(sandbox, "etc")))
 })
-
-// ═══════════════════════════════════════════════════════════════════
-// 6. 落盘内容：只有白名单字段，没有 token / state
-// ═══════════════════════════════════════════════════════════════════
 
 test("落盘只存白名单字段：token / referralState / authorization 一律不进文件", () => {
   const s = createInviteSourceStore("zzsrc-secrets")
@@ -451,7 +390,6 @@ test("saveCode：空码 / 非法码 / 短码绝不覆盖旧值（空值不写是
 
   assert.equal(s.saveCode({ uid: "u1", code: "", at: 2_000 }), null)
   assert.equal(s.saveCode({ uid: "u1", code: "   ", at: 3_000 }), null)
-  // 短码现在是合法码（形状只判一次），但仍不许用它覆盖已有的好码吗？允许覆盖 —— 它就是一张码。
   assert.equal(s.saveCode({ uid: "u1", code: "abcd-efgh-jk23", at: 4_000 }).code, "abcd-efgh-jk23")
   s.saveCode({ uid: "u1", code: CODE_A, at: 4_500 })
   assert.equal(s.saveCode({ uid: "u1", code: "rs1.x", at: 5_000 }), null)
@@ -465,17 +403,12 @@ test("saveCode：上游给的跨 origin share_url 绝不落盘，改用 code 派
   assert.equal(s.readCode("u1").shareUrl, SHARE_A)
   assert.ok(!textOf(s.codeFile("u1")).includes("evil.example.com"))
 
-  // 同 origin 但 code 对不上 → 同样丢弃，只认显式 code
   s.saveCode({ uid: "u2", code: CODE_B, shareUrl: SHARE_A, slot: 2, at: 1_000 })
   const second = s.readCode("u2")
   assert.equal(second.code, CODE_B)
   assert.equal(second.shareUrl, `https://code.phanthy.com/r/${CODE_B}`)
   assert.equal(second.slot, 2)
 })
-
-// ═══════════════════════════════════════════════════════════════════
-// 7. 容错：坏文件 / 未知账号一律当「没有」，不抛
-// ═══════════════════════════════════════════════════════════════════
 
 test("readCode / readAccounts：坏 JSON、坏码、坏索引都当没有，不抛", () => {
   const s = createInviteSourceStore("zzsrc-corrupt")
@@ -484,7 +417,6 @@ test("readCode / readAccounts：坏 JSON、坏码、坏索引都当没有，不�
   writeFileSync(s.codeFile("u1"), "{not json")
   assert.equal(s.readCode("u1"), null)
 
-  // 短码不再算坏码；真正坏的是凭据形状与非法字符
   writeFileSync(s.codeFile("u2"), JSON.stringify({ code: "rs1.SECRET", at: 1 }))
   assert.equal(s.readCode("u2"), null)
 
@@ -505,19 +437,13 @@ test("markEligibility：只给已经见过的账号记资格（不凭空造账�
   assert.equal(v.firstSeenAt, 1_000)
   assert.equal(v.lastSeenAt, 1_000)
 
-  // 非布尔值不改变已有结论
   s.markEligibility({ uid: "u1", eligible: "yes" })
   assert.equal(s.readAccounts().u1.eligible, false)
 
-  // 清空 reason
   s.markEligibility({ uid: "u1", eligible: true, reason: "" })
   assert.equal(s.readAccounts().u1.eligible, true)
   assert.equal(s.readAccounts().u1.reason, undefined)
 })
-
-// ═══════════════════════════════════════════════════════════════════
-// 8. 落盘方式：原子、无临时文件残留、POSIX 0600
-// ═══════════════════════════════════════════════════════════════════
 
 test("落盘：原子替换（无 .tmp 残留）、JSON 完整、POSIX 权限 0600", () => {
   const s = createInviteSourceStore("zzsrc-atomic")
@@ -544,10 +470,6 @@ test("createInviteSourceStore：只写 ~/.cache/magpie（不碰 ~/.config/magpie
   assert.deepEqual(readdirSync(sandbox), [".cache"])
 })
 
-// ═══════════════════════════════════════════════════════════════════
-// 9. 首选账号解析（纯函数，不读磁盘）
-// ═══════════════════════════════════════════════════════════════════
-
 test("preferredHome：first:true → 最小正 order → 第一行，只看本 provider 且有 home 的行", () => {
   const rows = [
     { agent: "plugin:other", home: "other#1", first: true, order: 1 },
@@ -557,11 +479,9 @@ test("preferredHome：first:true → 最小正 order → 第一行，只看本 p
   ]
   assert.equal(preferredHome(rows, "phanthycode"), "phanthycode#3")
 
-  // 没有 first → 最小正 order
   const noFirst = rows.map(({ first, ...row }) => row)
   assert.equal(preferredHome(noFirst, "phanthycode"), "phanthycode#2")
 
-  // order 0 / 负数 / 缺失都不算「正 order」→ 退回第一行
   const flat = [
     { agent: "plugin:phanthycode", home: "h0", order: 0 },
     { agent: "plugin:phanthycode", home: "h1", order: -1 },
@@ -569,7 +489,6 @@ test("preferredHome：first:true → 最小正 order → 第一行，只看本 p
   ]
   assert.equal(preferredHome(flat, "phanthycode"), "h0")
 
-  // 读不到 / 空表 / 别的 provider → 空串（首选未知，调用方回退手工码）
   assert.equal(preferredHome([], "phanthycode"), "")
   assert.equal(preferredHome(null, "phanthycode"), "")
   assert.equal(preferredHome(rows, "nope"), "")
@@ -591,10 +510,6 @@ test("preferredHome 的返回值可以直接喂给 resolve（home 只是入口�
   assert.equal(v.code, CODE_A)
 })
 
-// ═══════════════════════════════════════════════════════════════════
-// 8. 采集冷却落盘 / 死码清理（0.2.0 评审 M3 / M4）
-// ═══════════════════════════════════════════════════════════════════
-
 test("markAttempt：冷却时间落盘（重启进程也生效），readAccount 读得回", () => {
   const s = createInviteSourceStore("zzsrc-attempt")
   s.noteAccount({ uid: "u1", accountScope: "scope-1", accountId: "a1", at: 1_000 })
@@ -604,10 +519,8 @@ test("markAttempt：冷却时间落盘（重启进程也生效），readAccount 
   const v = s.readAccount("u1")
   assert.equal(v.attemptedAt, 5_000)
   assert.equal(v.attemptReason, "timeout")
-  // 冷却只放内存的话，重启一次 magpie 就能再打一次写面
   assert.equal(JSON.parse(textOf(s.indexFile)).u1.attemptedAt, 5_000)
 
-  // 没见过的账号不许凭空造
   assert.equal(s.markAttempt({ uid: "ghost", at: 5_000 }), null)
 })
 
@@ -618,7 +531,6 @@ test("dropCode：分享页 404 判死后删码，自动源退回上一个有码�
   s.noteAccount({ uid: "new", accountScope: "s-new", accountId: "a-new", at: 2_000 })
   s.saveCode({ uid: "new", code: CODE_B, at: 2_000 })
 
-  // 「最新注册」是 new；它的码被判死后必须退回 old
   assert.equal(s.resolve({ preferFirst: false }).uid, "new")
   assert.equal(s.dropCode("new"), true)
   const v = s.resolve({ preferFirst: false })

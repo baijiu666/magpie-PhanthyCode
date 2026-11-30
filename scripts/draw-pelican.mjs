@@ -1,11 +1,3 @@
-// scripts/draw-pelican.mjs —— 用指定模型画一只鹈鹕（SVG），并量它到底扣了多少积分
-//
-// 用法：node scripts/draw-pelican.mjs [model-id] [--out <file>]
-//   默认模型 deepseek-v4.1-flash-1017
-//
-// 量法：请求前后的钱包快照差值（availablePoints / reservedPoints / 各来源池），
-// 结算要时间，所以请求后轮询到读数稳定为止。
-
 import { writeFileSync } from "node:fs"
 import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
@@ -18,12 +10,6 @@ const model = args.find((a) => !a.startsWith("--")) ?? "deepseek-v4.1-flash-1017
 const outIdx = args.indexOf("--out")
 const outFile = outIdx >= 0 ? args[outIdx + 1] : join("D:/AI/tmp", `pelican-${model.replace(/[^\w.-]/g, "_")}.html`)
 
-// 认证：magpie 的插件登录态（浏览器登录只写这里）
-//
-// ⚠ 必须把**整个 auth 节点**交回插件，不能只传 `{type:"api", key}`：
-//   `uidOf(auth)` 优先用 `auth.uid`，只给 key 会退化成「凭据指纹」，
-//   而安装记录是按 `uid`（= accountScope 指纹）存的 —— 键对不上就找不到记录，
-//   于是拿一把过期令牌去签名，服务端回 403 `request_not_authorized`。
 function authNode() {
   const store = JSON.parse(readFileSync(join(homedir(), ".config", "magpie", "plugin-auth.json"), "utf8"))
   const node = store.phanthycode ?? store.phanthy ?? {}
@@ -33,7 +19,7 @@ function authNode() {
 
 const auth = authNode()
 const access = String(auth.access || auth.key || "").trim()
-const H = {
+const HEADERS = {
   authorization: `Bearer ${access}`,
   "user-agent": "phanthy-code-cli/2.51.0",
   "x-phanthy-client-source": "desktop",
@@ -41,19 +27,18 @@ const H = {
 }
 
 async function wallet() {
-  const res = await fetch("https://code.phanthy.com/api/work/rewards?limit=5", { headers: H })
+  const res = await fetch("https://code.phanthy.com/api/work/rewards?limit=5", { headers: HEADERS })
   if (!res.ok) throw new Error(`rewards HTTP ${res.status}`)
-  const w = (await res.json()).wallet ?? {}
+  const walletPayload = (await res.json()).wallet ?? {}
   return {
-    available: Number(w.availablePoints ?? NaN),
-    reserved: Number(w.reservedPoints ?? NaN),
-    total: Number(w.totalPoints ?? NaN),
-    subscription: Number(w.sourceSummaries?.subscription?.remainingPoints ?? NaN),
-    campaign: Number(w.sourceSummaries?.campaign?.remainingPoints ?? NaN),
+    available: Number(walletPayload.availablePoints ?? NaN),
+    reserved: Number(walletPayload.reservedPoints ?? NaN),
+    total: Number(walletPayload.totalPoints ?? NaN),
+    subscription: Number(walletPayload.sourceSummaries?.subscription?.remainingPoints ?? NaN),
+    campaign: Number(walletPayload.sourceSummaries?.campaign?.remainingPoints ?? NaN),
   }
 }
 
-/** 等到读数稳定（连续两次相同）或超时 */
 async function settle(prev, { tries = 8, gapMs = 2500 } = {}) {
   let last = await wallet()
   for (let i = 0; i < tries; i++) {
@@ -116,14 +101,12 @@ const answer = (parsed.content ?? [])
   .join("")
   .trim()
 
-// 抠出 <svg>…</svg>
-const m = answer.match(/<svg[\s\S]*?<\/svg>/i)
-const svg = m ? m[0] : ""
+const svgMatch = answer.match(/<svg[\s\S]*?<\/svg>/i)
+const svg = svgMatch ? svgMatch[0] : ""
 
 console.log(`输出长度: ${answer.length} 字符（SVG ${svg.length} 字符）`)
 console.log("")
 
-// 落一份能直接打开看的 HTML
 writeFileSync(
   outFile,
   `<!doctype html><meta charset="utf-8"><title>${model} · 鹈鹕</title>
@@ -143,9 +126,9 @@ console.log("")
 const after = await settle(before)
 console.log(`请求后  : 可用 ${after.available} / 预留 ${after.reserved} / 体验版 ${after.subscription} / 活动 ${after.campaign}`)
 console.log("")
-const d = (a, b) => (Number.isFinite(a) && Number.isFinite(b) ? a - b : NaN)
+const difference = (a, b) => (Number.isFinite(a) && Number.isFinite(b) ? a - b : NaN)
 console.log("======== 积分变化 ========")
-console.log(`  可用    : ${d(after.available, before.available)}`)
-console.log(`  预留    : ${d(after.reserved, before.reserved)}`)
-console.log(`  体验版  : ${d(after.subscription, before.subscription)}`)
-console.log(`  活动    : ${d(after.campaign, before.campaign)}`)
+console.log(`  可用    : ${difference(after.available, before.available)}`)
+console.log(`  预留    : ${difference(after.reserved, before.reserved)}`)
+console.log(`  体验版  : ${difference(after.subscription, before.subscription)}`)
+console.log(`  活动    : ${difference(after.campaign, before.campaign)}`)

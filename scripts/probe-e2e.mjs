@@ -1,13 +1,3 @@
-// scripts/probe-e2e.mjs —— 端到端证明：正确 installationId 下，自建三把密钥能否走通注册+推理
-//
-// 目的：在插件落地前先证明公式正确、且「自建密钥」这条路真能通（不依赖桌面端）。
-//
-// 链路：注册（三把密钥）→ activities/summary 取 desktop_inference_token → /v1/messages
-//
-// 失败会自动回退再试：
-//   · device_signature 用 device 私钥 → 失败则用 identity 私钥
-//   · x-desktop-signature 用 identity 私钥 → 失败则用 device 私钥
-
 import { createHash, generateKeyPairSync, sign } from "node:crypto"
 
 import { readImportedAccess } from "../src/local-import.mjs"
@@ -32,12 +22,10 @@ function keypair() {
     publicKey,
     privateKey,
     pub: publicKey.export({ format: "der", type: "spki" }).toString("base64url"),
-    // ed25519 SPKI DER = 12 字节头 + 32 字节裸公钥
     rawPub: publicKey.export({ format: "der", type: "spki" }).subarray(12),
   }
 }
 
-/** 已破解的公式：di_ + base64url(sha256(裸 32 字节公钥)) */
 function installationIdFromPublicKey(publicKeyB64Url) {
   const der = Buffer.from(publicKeyB64Url, "base64url")
   const raw = der.subarray(12)
@@ -57,7 +45,6 @@ console.log(`  inference : ${inference.pub.slice(0, 24)}…`)
 console.log(`  installationId = ${installationId}`)
 console.log()
 
-// 自检：公式对抓包真值也成立
 const KNOWN_PUB = "MCowBQYDK2VwAyEAW0H5wmGbfsy-5AL5jyN78WrmRw5J5pKUcopE29psQBA"
 const KNOWN_ID = "di_CJN39yf0ubUxUOS5lPV9Cr0REAkE2D2F7H0Y0x7lnUk"
 console.log(`公式自检: ${installationIdFromPublicKey(KNOWN_PUB) === KNOWN_ID ? "✓ 与实测值一致" : "✗ 不一致"}`)
@@ -72,7 +59,6 @@ const accountScope = String(profile?.account?.uuid ?? "")
 console.log(`accountScope = ${accountScope}`)
 console.log()
 
-// ── 注册 ─────────────────────────────────────────────────────────────
 function deviceCanonical({ scope, id, pub, sessionKeyPub, ts, nonce }) {
   return ["desktop-device-v1", scope, id, pub, sessionKeyPub, ts, nonce].join("\n")
 }
@@ -148,7 +134,6 @@ if (ok !== 200 && ok !== 201) {
 }
 console.log()
 
-// ── 推理令牌 ─────────────────────────────────────────────────────────
 console.log("=== ② activities/summary（取 desktop_inference_token）===")
 const sTs = now()
 const sNonce = b64url(Buffer.from(crypto.getRandomValues(new Uint8Array(24))))
@@ -193,7 +178,6 @@ if (!inferenceToken) {
 }
 console.log()
 
-// ── 推理 ─────────────────────────────────────────────────────────────
 console.log("=== ③ POST /v1/messages ===")
 const body = JSON.stringify({
   model: MODEL,

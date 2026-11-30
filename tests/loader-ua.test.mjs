@@ -1,12 +1,3 @@
-// tests/loader-ua.test.mjs —— loader 出站行为：UA / 非登录 401 / 超时分类（离线）
-//
-// 这四条都是「静态门禁查不出来、但运行期真的会把账号或请求打坏」的形态：
-//   ① 宿主把 `user-agent: magpie/<ver>` 塞进 init.headers，插件重建头时漏掉它 →
-//      上游收到的是宿主 UA（坑 38 的实证形态，审计 F1）。check-ua.mjs 只看字面量。
-//   ② 上游对**单个模型**回 401 → 宿主停整个账号；必须带 `X-Magpie-Sign-In: kept`（R5）。
-//   ③ 真·登录失效的 401 不能加 kept（否则账号永远不刷新、永远失败）。
-//   ④ `AbortSignal.timeout` 抛裸 `TimeoutError` → 必须包成 504 upstream_timeout（R8）。
-
 import test, { after, beforeEach } from "node:test"
 import assert from "node:assert/strict"
 import { mkdtempSync, rmSync } from "node:fs"
@@ -30,7 +21,6 @@ beforeEach(() => _resetInflight())
 
 const AUTH = { type: "oauth", access: "access-test", uid: "acct-ua" }
 
-/** 造一条「已就绪」的安装记录：loader 因此不会再走注册链（零请求） */
 function readyInstallation(account) {
   const identity = generateEd25519KeyPair()
   const device = generateEd25519KeyPair()
@@ -54,7 +44,6 @@ function readyInstallation(account) {
   })
 }
 
-/** 记录 fetch 收到的 init，返回给定响应 */
 function recorder(response) {
   const calls = []
   const fetchImpl = async (url, init) => {
@@ -83,7 +72,6 @@ test("宿主注入的 user-agent 不会透传给上游：上游只看到官方�
     method: "POST",
     body: JSON.stringify({ model: "phanthy-fast", messages: [] }),
     headers: {
-      // 宿主真实会塞的东西（坑 38 的现场）
       "user-agent": "magpie/0.1.2019",
       "x-request-id": "req-from-host",
       "x-claude-code-session-id": "sess-host",
@@ -96,8 +84,6 @@ test("宿主注入的 user-agent 不会透传给上游：上游只看到官方�
   const sent = calls[0].init.headers
   assert.equal(sent["user-agent"], OFFICIAL_INFERENCE_UA, "推理面 UA 必须覆盖宿主的 magpie/<ver>")
   assert.ok(!String(sent["user-agent"]).startsWith("magpie"))
-  // 官方桌面端 2.51.0 的固定头：来源 / 客户端版本 / 设备指纹。
-  // 少了它们，服务端「用量」页的来源=桌面端但 OS 为空，风控会把账号当异常客户端。
   assert.equal(sent["x-app"], "cli")
   assert.equal(sent["x-phanthy-client-source"], "desktop")
   assert.equal(sent["x-phanthy-client-version"], "2.51.0")
@@ -108,10 +94,8 @@ test("宿主注入的 user-agent 不会透传给上游：上游只看到官方�
   assert.equal(typeof device.arch, "string")
   assert.equal(typeof device.osRelease, "string")
   assert.ok(Array.isArray(device.ipCandidates))
-  // 其它宿主头照常透传（只有 hop-by-hop / authorization / x-api-key / user-agent 被丢掉）
   assert.equal(sent["x-request-id"], "req-from-host")
   assert.equal(sent["x-claude-code-session-id"], "sess-host")
-  // 签名四头齐全
   for (const key of [
     "x-phanthy-desktop-session",
     "x-phanthy-proof-timestamp",
@@ -120,7 +104,6 @@ test("宿主注入的 user-agent 不会透传给上游：上游只看到官方�
   ]) {
     assert.ok(sent[key], `${key} 必须带上`)
   }
-  // x-phanthy-desktop-session 放的是**推理令牌本身**（PROTOCOL-INFERENCE.md §三），不是 sessionId
   assert.equal(sent["x-phanthy-desktop-session"], readInstallation("acct-ua").inferenceToken)
 })
 
@@ -163,8 +146,6 @@ test("x-phanthycode-session（provider id 形式）同样摊成 x-claude-code-se
 test("12 段推理证明用 inference 私钥签：identity / device 都验不过", async () => {
   const account = "acct-proof-key"
   const { record } = ensureInstallation({ account })
-  // ⚠ 令牌只能造一次并复用：fakeInferenceToken 里带 iat，重复调用会得到不同的串，
-  //   而 canonical 第 8 段是 b64url(sha256(token)) —— 两次不一致就验不过。
   const token = fakeInferenceToken({ inferencePublicKey: record.inferencePublicKey })
   saveInstallation(account, {
     ...record,
@@ -223,9 +204,6 @@ test("真·登录失效的 401 不加 kept —— 否则这个账号永远刷新
   assert.equal(res.headers.get("x-magpie-sign-in"), null)
 })
 
-// L-7：withSignInHint 用 `res.clone().text()` 解出**明文**后重建 Response。
-// 如果照抄上游的 content-encoding: gzip，下游会再解一次 gzip 而爆错；
-// content-length 也已经是明文的长度，必须交给运行时重算。
 test("withSignInHint 重建 Response：content-encoding / content-length 必须删掉，正文仍是明文", async () => {
   const body = JSON.stringify({ error: { message: "model is not enabled for this account" } })
   const { fetchImpl } = recorder(
@@ -234,7 +212,6 @@ test("withSignInHint 重建 Response：content-encoding / content-length 必须�
         status: 401,
         headers: {
           "content-type": "application/json",
-          // 上游（经网关）真会带这两个头
           "content-encoding": "gzip",
           "content-length": String(Buffer.byteLength(body)),
         },

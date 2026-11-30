@@ -1,36 +1,10 @@
 #!/usr/bin/env node
-// app-icon.mjs —— 从厂商的桌面客户端里取「官方应用图标」，做成 magpie 要的 data URI
-//
-// 为什么需要它：
-//
-//   官网的 favicon 通常是「品牌徽标」，不一定是「应用图标」。WorkBuddy 就是这样：
-//   三个域名（www.workbuddy.cn / download.codebuddy.cn / www.workbuddy.ai）的
-//   favicon 都是同一份 logo.svg，而它里面是 `<rect rx="20">` —— 40 宽画布上
-//   rx=20 就是正圆。magpie 把每个 provider 的图标画在**圆角方框**里，圆形放进去
-//   四角全空，卡片上看起来就是「方块里套了个圆」，和旁边别的插件不齐。
-//
-//   真正的应用图标（圆角方形那枚）在客户端安装包里：Windows 的 exe 把图标存成
-//   PE 资源段的 RT_ICON（type 3），新一点的打包器直接放多档 PNG
-//   （16 / 20 / 24 / 32 / 40 / 48 / 64 / 96 / 128 / 256）。256 那档拖出来就是
-//   官方原图 —— 比站点 favicon 适合当卡片图标，也比自己画一个诚实。
-//
-//   一个坑：**不能只按 PNG 签名扫**。安装包里的界面插图、二维码也是 PNG，
-//   扫出来最大那张往往是个插图。所以要真的走一遍 PE 资源树，只要 RT_ICON。
-//
-// 用法：
-//   node scripts/app-icon.mjs <installer.exe | app.exe>            # 列出所有尺寸
-//   node scripts/app-icon.mjs <exe> --out icon.png                # 存最大的那档
-//   node scripts/app-icon.mjs <exe> --data-uri                    # 打印 data URI
-//   node scripts/app-icon.mjs <exe> --size 256 --out icon.png     # 指定尺寸
-//
-// 退出码：0 = 拿到图标；1 = 文件读不到；2 = 里面没有 PNG 图标（老式 BMP 图标）
 
 import { openSync, readSync, closeSync, writeFileSync, statSync } from "node:fs"
 import { basename } from "node:path"
 
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const RT_ICON = 3
-// 图标资源在 .rsrc 里，安装包常见几 MB 到十几 MB 处；整包 450 MB 没必要全读。
 const DEFAULT_MAX_BYTES = 64 * 1024 * 1024
 
 function usage() {
@@ -49,18 +23,18 @@ function usage() {
 function parseArgs(argv) {
   const opts = { exe: null, out: null, dataUri: false, size: 0, maxBytes: DEFAULT_MAX_BYTES }
   for (let i = 0; i < argv.length; i += 1) {
-    const a = argv[i]
-    if (a === "--out") opts.out = argv[++i]
-    else if (a === "--data-uri") opts.dataUri = true
-    else if (a === "--size") opts.size = Number(argv[++i])
-    else if (a === "--max-bytes") opts.maxBytes = Number(argv[++i])
-    else if (a === "--full") opts.maxBytes = Infinity
-    else if (a === "-h" || a === "--help") {
+    const argument = argv[i]
+    if (argument === "--out") opts.out = argv[++i]
+    else if (argument === "--data-uri") opts.dataUri = true
+    else if (argument === "--size") opts.size = Number(argv[++i])
+    else if (argument === "--max-bytes") opts.maxBytes = Number(argv[++i])
+    else if (argument === "--full") opts.maxBytes = Infinity
+    else if (argument === "-h" || argument === "--help") {
       usage()
       process.exit(0)
-    } else if (!a.startsWith("-")) opts.exe = a
+    } else if (!argument.startsWith("-")) opts.exe = argument
     else {
-      console.error(`不认识的参数：${a}`)
+      console.error(`不认识的参数：${argument}`)
       usage()
       process.exit(1)
     }
@@ -76,10 +50,6 @@ function parseArgs(argv) {
   return opts
 }
 
-/**
- * peSections 读出 PE 的段表（只认 32/64 位 exe）。
- * 不是 PE（脚本、zip、dmg 里的 Mach-O）返回 null，调用方走兜底。
- */
 export function peSections(buf) {
   if (buf.length < 0x40 || buf[0] !== 0x4d || buf[1] !== 0x5a) return null
   const peOff = buf.readUInt32LE(0x3c)
@@ -106,7 +76,6 @@ export function peSections(buf) {
   return sections
 }
 
-// iconPngs 走一遍 .rsrc 的资源树，只取 RT_ICON 的叶子，且只认 PNG 编码的。
 export function iconPngs(buf, sections) {
   const rsrc = sections?.find((s) => s.name === ".rsrc")
   if (!rsrc || !rsrc.raddr || !rsrc.rsize) return []
@@ -139,7 +108,7 @@ export function iconPngs(buf, sections) {
       const fileOff = toFile(rva)
       if (size < 24 || fileOff < 0 || fileOff + size > buf.length) continue
       const png = buf.subarray(fileOff, fileOff + size)
-      if (!png.subarray(0, 8).equals(PNG_SIG)) continue // BMP 编码的老图标：不处理
+      if (!png.subarray(0, 8).equals(PNG_SIG)) continue
       const width = png.readUInt32BE(16)
       const height = png.readUInt32BE(20)
       if (width !== height || width < 16 || width > 1024) continue
@@ -151,8 +120,6 @@ export function iconPngs(buf, sections) {
   return out
 }
 
-// findIconsBySignature 是兜底：资源树读不出来时按 PNG 签名扫。
-// 它会混进界面插图，所以只在资源树为空时才用。
 export function findIconsBySignature(buf) {
   const found = []
   let at = 0
@@ -188,7 +155,7 @@ function readHead(exe, maxBytes) {
 function dedupe(icons) {
   const bySize = new Map()
   for (const icon of icons) if (!bySize.has(icon.width)) bySize.set(icon.width, icon)
-  return [...bySize.values()].sort((a, b) => a.width - b.width)
+  return [...bySize.values()].sort((argument, b) => argument.width - b.width)
 }
 
 function main() {

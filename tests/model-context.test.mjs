@@ -1,8 +1,3 @@
-// tests/model-context.test.mjs —— 模型上下文窗口查库
-//
-// 全部离线：用注入的 readFile 或临时目录，不读真实 ~/.cache（默认实例那条用随机 id）。
-// 跑法：node --test tests/model-context.test.mjs
-
 import test from "node:test"
 import assert from "node:assert/strict"
 import { mkdtemp, writeFile, rm } from "node:fs/promises"
@@ -55,7 +50,6 @@ test("尾段命中：查询裸模型名也能找到", () => {
 test("不同厂商前缀同一个模型 → 取最大值", () => {
   const ctx = createModelContext({ readFile: fixtureReader() })
   assert.equal(ctx.contextOf("deepseek-v4.1-flash"), 2_097_152)
-  // 换个厂商前缀也按尾段取最大
   assert.equal(ctx.contextOf("unknown-vendor/deepseek-v4.1-flash"), 2_097_152)
 })
 

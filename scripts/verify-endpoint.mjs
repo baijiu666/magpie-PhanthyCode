@@ -1,8 +1,3 @@
-// scripts/verify-endpoint.mjs —— 确认请求真的打到了 PhanthyCode，而不是别处
-//
-// 抓：实际 URL、发出去的请求头、响应头、响应体里的 model / id / usage。
-// 有些人会怀疑「是不是被路由到别的 provider 了」—— 这份输出就是答案。
-
 import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
 
@@ -15,17 +10,16 @@ if (!String(auth.access || auth.key || "").trim()) {
   process.exit(2)
 }
 
-/** 包一层 fetch：把真实出站请求原样打出来 */
 const seen = []
 const spyFetch = async (url, init = {}) => {
   const headers = {}
-  const h = init.headers ?? {}
-  if (typeof h.forEach === "function" && !Array.isArray(h)) {
-    h.forEach((v, k) => (headers[k] = v))
-  } else if (Array.isArray(h)) {
-    for (const [k, v] of h) headers[k] = v
+  const incomingHeaders = init.headers ?? {}
+  if (typeof incomingHeaders.forEach === "function" && !Array.isArray(incomingHeaders)) {
+    incomingHeaders.forEach((v, k) => (headers[k] = v))
+  } else if (Array.isArray(incomingHeaders)) {
+    for (const [k, v] of incomingHeaders) headers[k] = v
   } else {
-    Object.assign(headers, h)
+    Object.assign(headers, incomingHeaders)
   }
   seen.push({ url: String(url), method: init.method ?? "GET", headers: { ...headers } })
   return globalThis.fetch(url, init)
@@ -78,8 +72,8 @@ console.log("")
 
 console.log("======== ⑤ 插件实际发出的请求 ========")
 for (const call of seen) {
-  const u = new URL(call.url)
-  console.log(`  ${call.method} ${u.origin}${u.pathname}`)
+  const requestUrl = new URL(call.url)
+  console.log(`  ${call.method} ${requestUrl.origin}${requestUrl.pathname}`)
   const names = Object.keys(call.headers).sort()
   console.log(`    头: ${names.join(", ")}`)
   for (const k of ["host", "authorization", "x-phanthy-desktop-session", "x-desktop-installation-id", "x-request-id", "user-agent"]) {
