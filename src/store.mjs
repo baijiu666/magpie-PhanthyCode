@@ -18,7 +18,7 @@
 //   或者只存「是否已失效」这类派生事实。
 
 import { readFileSync, writeFileSync, mkdirSync, renameSync, rmSync, readdirSync } from "node:fs"
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 
@@ -29,14 +29,19 @@ function cacheDir() {
   return join(homedir(), ".cache", "magpie")
 }
 
+function safePathPart(value) {
+  const text = String(value ?? "")
+  return /^[A-Za-z0-9_-]+$/.test(text) ? text : createHash("sha256").update(text).digest("hex").slice(0, 32)
+}
+
 /**
  * 文件名拼装。`siteId` 用于「一个包两个供应商」的情形（`cn` / `intl`）；
  * `account` 传了就按账号隔离 —— **凡是每账号不同的数据都必须传它**。
  */
 export function fileOf(kind, { siteId, account } = {}) {
-  const parts = [PREFIX, kind]
-  if (siteId) parts.push(String(siteId))
-  const name = parts.join("-") + (account ? `__${String(account)}` : "") + ".json"
+  const parts = [PREFIX, safePathPart(kind)]
+  if (siteId) parts.push(safePathPart(siteId))
+  const name = parts.join("-") + (account ? `__${safePathPart(account)}` : "") + ".json"
   return join(cacheDir(), name)
 }
 

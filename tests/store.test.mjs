@@ -3,16 +3,24 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { homedir, tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { Worker } from "node:worker_threads"
-import { calendar, readJson, writeJson } from "../src/store.mjs"
+import { calendar, fileOf, readJson, writeJson } from "../src/store.mjs"
 
 function temporaryDirectory(t) {
   const dir = mkdtempSync(join(tmpdir(), "scaffold-store-"))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   return dir
 }
+
+test("fileOf：账号键不能逃出缓存目录", () => {
+  const cacheDir = join(homedir(), ".cache", "magpie")
+  const unsafe = fileOf("once", { siteId: "cn", account: "../../evil" })
+  assert.equal(dirname(unsafe), cacheDir)
+  assert.match(unsafe, /__[0-9a-f]{32}\.json$/)
+  assert.equal(fileOf("once", { siteId: "cn", account: "user_01" }), join(cacheDir, "phanthycode-once-cn__user_01.json"))
+})
 
 test("writeJson：并发写不共享临时名，最终 JSON 完整", async (t) => {
   const dir = temporaryDirectory(t)
