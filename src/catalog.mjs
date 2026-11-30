@@ -29,13 +29,10 @@
 //   · 上下文窗口的回退链是 `context_window → context_window_tokens → contextWindow`，
 //     且只接受 16000..1e7 的整数（@108104990）。
 
-import { defaultEntry, isUsable, priceOf } from "./models.mjs"
+import { MULT_BASE, defaultEntry, isUsable, priceOf } from "./models.mjs"
 
 /** 模型目录端点 */
 export const CATALOG_PATH = "/api/phanthy_code/models"
-
-/** 目录统计端点（请求量 / 成功率，只用于展示） */
-export const CATALOG_STATS_PATH = "/api/phanthy_code/models/stats"
 
 /** 服务端目录的结构版本；不是这个值就当失败 */
 export const CATALOG_SCHEMA_VERSION = 1
@@ -83,24 +80,18 @@ function flagOf(value) {
 /**
  * 积分 → magpie 的倍率（卡片上那个 `0.38x`）。
  *
- * 公式来自实测对表（2026-11-09，官方客户端模型列表 vs 目录 pricing）：
+ * 公式：`rate = input_credits_per_million_tokens / MULT_BASE`，基准值与逐条对表
+ * 的证据在 `src/models.mjs` 的 `MULT_BASE`。
  *
- *   rate = input_credits_per_million_tokens / 3000
- *
- * 12 条模型逐条命中：300→0.10、1140→0.38、120→0.04、920→0.31、
- * 3000→1.00、2000→0.67、1000→0.33、5000→1.67、0→0.00。
- * 3000 积分/百万 token 是「1 倍率」的基准价。
- *
- * 返回 `undefined` 表示目录里没有可用的价格（不写 `rate`，宿主按「未给倍率」处理）。
- * 返回 `0` 只可能是「官方标价就是 0」或「价格小到两位小数下看不出来」——
- * 后者**不是免费**，所以 `free` 必须由 `inputCreditsPerMillion === 0` 单独判，
- * 不能拿这个四舍五入后的 0 去推（坑 2）。
+ * 返回 `undefined` 表示目录里没有可用的价格（不写 `rate`）。返回 `0` 只可能是
+ * 「官方标价就是 0」或「价格小到两位小数下看不出来」—— 后者不是免费，所以
+ * `free` 必须由 `inputCreditsPerMillion === 0` 单独判，不能拿四舍五入后的 0 去推。
  */
 export function rateOf(model) {
   const input = Number(model?.pricing?.inputCreditsPerMillion)
   if (!Number.isFinite(input) || input < 0) return undefined
   // 保留两位小数：0.30666… 官方显示 0.31
-  return Math.round((input / 3000) * 100) / 100
+  return Math.round((input / MULT_BASE) * 100) / 100
 }
 
 /**

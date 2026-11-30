@@ -69,16 +69,6 @@ export function isMoneyRefusal(text) {
   return MONEY.test(String(text ?? "")) || NO_CREDITS.test(String(text ?? ""))
 }
 
-/** 这条错误文案是不是「模型不在当前套餐内」（与积分无关） */
-export function isModelEntitlementRefusal(text) {
-  return MODEL_ENTITLEMENT.test(String(text ?? ""))
-}
-
-/** 这条错误文案是不是「账号没有可用套餐」（到期 / 未订阅） */
-export function isPlanRequired(text) {
-  return PLAN_REQUIRED.test(String(text ?? ""))
-}
-
 /** 这条错误文案是不是「账号被服务端禁用 / 冻结」（不是登录过期） */
 export function isAccountDisabled(text) {
   return ACCOUNT_DISABLED.test(String(text ?? ""))

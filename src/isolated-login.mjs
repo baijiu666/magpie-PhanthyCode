@@ -24,7 +24,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir as osTmpdir } from "node:os"
 import { join } from "node:path"
 
-// 只复用「发现浏览器路径」这一条；browser-login 的取 Cookie 通路（chromiumLogin）不启用。
+// 只复用「发现浏览器路径」这一条。
 import { findBrowser } from "./browser-login.mjs"
 
 const TEMP_PREFIX = "phanthy-isolated-login-"

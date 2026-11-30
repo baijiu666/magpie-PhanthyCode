@@ -38,7 +38,6 @@ import { PROVIDER } from "./context.mjs"
 import { CODES } from "./http.mjs"
 import { installationIdFromPublicKey } from "./installation-id.mjs"
 import {
-  exportPrivateKey,
   generateEd25519KeyPair,
   importPrivateKey,
   importPublicKey,
@@ -494,9 +493,4 @@ export function hasDistinctKeys(record) {
     (value) => typeof value === "string" && value !== "",
   )
   return keys.length === 3 && new Set(keys).size === 3
-}
-
-/** 导出私钥的 base64url（只给本模块的测试用；不要打进日志） */
-export function privateKeyEncoded(record) {
-  return exportPrivateKey(identityPrivateKey(record))
 }

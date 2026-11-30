@@ -10,13 +10,10 @@
 //
 // 这一层只做「发请求 + 翻译错误」，不拼 UI 形状、不决定降级方向 —— 那是钩子层的活。
 
-import { randomUUID } from "node:crypto"
-
 import { ApiError, TIMEOUT, headersFor, read } from "./api.mjs"
 import { trustedUrlOf } from "./origin.mjs"
 import {
   CATALOG_PATH,
-  CATALOG_STATS_PATH,
   parseCatalog,
 } from "./catalog.mjs"
 import { randomNonce, signCanonical, timestampNow, v1Canonical } from "./proof.mjs"
@@ -123,15 +120,6 @@ export async function request({
 export async function fetchCatalog(auth, { fetchImpl, signal } = {}) {
   const body = await request({ path: CATALOG_PATH, auth, fetchImpl, signal, timeout: TIMEOUT.short })
   return parseCatalog(body)
-}
-
-/** 目录统计（请求量 / 成功率）：失败只返回 null，不影响模型列表 */
-export async function fetchCatalogStats(auth, { fetchImpl, signal } = {}) {
-  try {
-    return await request({ path: CATALOG_STATS_PATH, auth, fetchImpl, signal, timeout: TIMEOUT.short })
-  } catch {
-    return null
-  }
 }
 
 /** 账号档案（`account.uuid` 就是 accountScope 的原字符串） */
