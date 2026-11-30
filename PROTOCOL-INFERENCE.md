@@ -305,4 +305,356 @@ node scripts/probe-endpoints.mjs all
 - 系统代理未残留：`netsh winhttp show proxy` = Direct；WinINET 的 `127.0.0.1:7890` 是用户自己的
   代理，**未改动**；`HTTP_PROXY` / `HTTPS_PROXY` / `NODE_EXTRA_CA_CERTS` 均为空。
 
+---
+
+## 十、数据面端点清单
+
+基址 `BASE = https://code.phanthy.com`。数据面统一用 OAuth access token
+（`Authorization: Bearer`）与官方桌面端固定头（见 §二之二）。
+
+| 方法 | 路径 | 签名 | 用途 |
+|---|---|---|---|
+| GET | `/api/phanthy_code/models` | 无 | 账号可见的模型目录 |
+| GET | `/api/oauth/usage` | 无 | 额度窗口（`five_hour` / `seven_day` / `current_plan` / `extra_usage`，**没有** `plan` 节点） |
+| GET | `/api/oauth/usage/summary` | 无 | 套餐名与有效期：`plan:{name,expires_at}` |
+| GET | `/api/oauth/profile` | 无 | 账号档案；`account.uuid` 是 `accountScope` 的唯一来源 |
+| GET | `/api/work/rewards` | 无 | 钱包与奖励流水；`?limit=` 是流水条数 |
+| POST | `/api/oauth/activities/daily-login/claim` | v1 + 幂等键 | 领取每日登录奖励 |
+| POST | `/api/oauth/activities/summary` | v1（**无**幂等键） | 签发 `desktop_inference_token` |
+| POST | `/api/oauth/desktop-installations/register` | v1 + 幂等键 | 设备注册 |
+| GET | `/api/oauth/referrals/me` | 无 | 邀请资格；**永不返回码** |
+| POST | `/api/oauth/referrals/code` | v1 + 幂等键 | 取该账号自己的邀请码 |
+| GET | `/r/<code>` | 匿名 | 公开分享页；HTML 里带 `referral_state` |
+
+注册与活动接口的顺序：`profile → register → activities/summary → rewards → claim`。
+
+`POST /api/oauth/referrals/code` 的 body 是字面量 `{}`。`GET /api/oauth/referrals/me`
+只给资格（`eligible_to_invite === true` 才算合格），**没有** `code` / `invite_code` / `share_url`。
+
+---
+
+## 十一、三条 canonical 的完整段序
+
+三条串都用 **LF（0x0A）** 连接。v1 与 device 的段序如下；inference 见 §四。
+
+```
+v1
+<METHOD 原值>
+<upstreamPath>
+<timestamp>
+<nonce>
+b64url(sha256(最终 body 字符串))
+<idempotency-key 或 "">
+```
+
+- v1 的 method **保持原值**（`POST`），只有 inference 串才转大写。
+- v1 与 inference 的 body 摘要都覆盖**最终发出的字节**：先序列化、再签名、再原样发出。
+- `idempotency-key` 可以为空（`activities/summary` 就是空）；register 必须非空。
+- v1 头签名用 **identity 私钥**。
+
+```
+desktop-device-v1
+<accountScope>
+<installationId>
+<public_key>
+<inference_public_key>
+<timestamp>
+<nonce>
+```
+
+- device canonical 由 `body.device_signature` 承载，签名用 **device 私钥**。
+- device 段全部必填；空串会得到 `desktop_binding_invalid`。
+- `accountScope` 只进 device canonical 第 2 段，**不参与** installationId 派生。
+
+v1 请求头集合：`x-desktop-installation-id`、`x-desktop-timestamp`、
+`x-desktop-nonce`、`x-desktop-signature`、`idempotency-key`（为空时不发）。
+
+---
+
+## 十二、设备注册
+
+端点 `POST /api/oauth/desktop-installations/register`。body 字段顺序按官方客户端：
+
+```json
+{
+  "public_key": "<identity SPKI/base64url>",
+  "edition": "phanthy_work",
+  "platform": "windows|macos|linux",
+  "version": "2.51.0",
+  "device_public_key": "<device SPKI/base64url>",
+  "device_signature": "<device canonical 的签名>",
+  "inference_public_key": "<inference SPKI/base64url>"
+}
+```
+
+幂等键：`register:<installationId>`。签名覆盖最终 body 字符串，注入顺序不能变。
+
+三把 ed25519 密钥互不相同：
+
+| 密钥 | 进 body | 签什么 | 生命周期 |
+|---|---|---|---|
+| identity | `public_key` | v1 头（`x-desktop-signature`）、device canonical 第 4 段 | 跨重启不变 |
+| device | `device_public_key` | `body.device_signature` | 跨重启不变 |
+| inference | `inference_public_key` | 12 段推理证明 | 每次注册换新 |
+
+`deviceKeyDistinct: true`、`bindingSigner: "device"`、`headerSigner: "identity"` 三项都是
+2026-11-09 真机 200 实测值。把 device 公钥写成与 identity 相同会被服务端拒绝。
+
+`installationId = "di_" + base64url(sha256(SPKI_DER[12:]))`（见 §9.1）。它只由 identity
+公钥派生，与 `accountScope` 无关。
+
+409 `desktop_installation_conflict` 是账号级终态：该 installation id 已绑定官方桌面端的
+公钥，换格式或换新公钥仍是同一条 409。插件落盘 24 小时熔断，期内零注册请求，只有显式
+`force` 才重试。
+
+---
+
+## 十三、OAuth 2.1
+
+| 项 | 值 |
+|---|---|
+| client_id | `phanthy-code-cli` |
+| 授权端点 | `/oauth/authorize` |
+| 换票端点 | `/oauth/token` |
+| 回调 | `http://127.0.0.1:<随机端口>/oauth/callback` |
+| grant_type | `authorization_code` / `refresh_token`，`application/x-www-form-urlencoded` |
+| 默认有效期 | `expires_in` 缺失时按 1800 秒 |
+| 续期提前量 | access token 到期前 5 分钟 |
+
+scope 按空格连接：
+
+```
+org:create_api_key user:profile user:inference user:sessions:claude_code
+user:mcp_servers user:file_upload
+```
+
+换票失败有两种 body 形状，都要认：
+
+```json
+{ "error": "invalid_grant", "error_description": "..." }
+{ "error": { "code": "invalid_grant", "message": "..." } }
+```
+
+只有 `invalid_grant` 表示凭据真的失效。网络错误、5xx、429 都只是抖动。
+`refresh_token` 可能不轮换：响应缺失时必须沿用旧值，不能覆盖成空串。
+同一 `refresh_token` 的并发续期合并成一次；成功结果回放 60 秒。
+
+---
+
+## 十四、签到、奖励与钱包
+
+领取端点 `POST /api/oauth/activities/daily-login/claim`，body 是 `{}`，
+幂等键 `daily:<installationId>:<dayKey>`。`dayKey` 优先用服务端
+`daily.server_date`（`YYYY-MM-DD`），取不到才用本地 UTC+8 日键。
+
+领取结果映射（只看状态码与上游 code，不读文案）：
+
+| 上游 | 结果 |
+|---|---|
+| 200 / 201 | `claimed` |
+| 409 | `done`（今天已领） |
+| 401 | 登录失效 |
+| 402 | 额度不足 |
+| 403 | 禁止 |
+
+奖励端点 `GET /api/oauth/rewards?type=daily_login`。已实测字段：
+
+- `wallet{availablePoints,totalPoints,balancePoints,reservedPoints,expiringWithin30Days,nextExpiry}`
+- `rewards[]` 的 `reasonCode`、`status`（`granted`）、`grantedAt`、`points`
+- `daily.server_date`
+
+今日已签的判据：`reasonCode === "daily_login"` 且 `status === "granted"` 且
+`grantedAt` 落在官方时区的今天。活动按 UTC+8 换日（offset 480 分钟）。
+
+---
+
+## 十五、模型目录与价格
+
+`GET /api/phanthy_code/models` 的响应：
+
+```json
+{
+  "schema_version": 1,
+  "default_model": "<id>",
+  "models": [{
+    "id": "...", "alias": "...", "label": "...", "description": "...",
+    "context_window_tokens": 200000,
+    "tier": "...", "recommended": true,
+    "pricing": {
+      "input_credits_per_million_tokens": 1140,
+      "output_credits_per_million_tokens": 4560
+    },
+    "capabilities": {
+      "effort": true, "max_effort": true,
+      "gpt_reasoning_effort": false, "glm_reasoning_effort": false
+    }
+  }]
+}
+```
+
+- `schema_version !== 1`：不要猜字段，按整个接口失败处理。
+- 上下文窗口回退链：`context_window → context_window_tokens → contextWindow`，
+  只接受 `16000..10000000` 的整数。
+- 四个能力位官方按**布尔**消费；服务端下发布尔，按字符串读会得到空串。
+- 缺 `id` 的条目丢弃；缺价格的条目不列（价格未知 ≠ 免费）。
+- 价格单位是 credits / 百万 token，不是美元。不要写进 magpie 的 `cost`。
+
+倍率公式：`rate = input_credits_per_million_tokens / 3000`，保留两位小数。实测对表：
+
+| 模型 | 积分 | 倍率 |
+|---|---|---|
+| deepseek-v4.1-flash | 300 | 0.10x |
+| glm-5.2 | 1140 | 0.38x |
+| glm-5.3-flash | 120 | 0.04x |
+| kimi-k2.7-code | 920 | 0.31x |
+| kimi-k3 | 3000 | 1.00x |
+| Phana-5.5o | 2000 | 0.67x |
+| Phana-5.5s | 1000 | 0.33x |
+| Phano-6a | 5000 | 1.67x |
+| Phanthy-fast | 0 | 0.00x |
+| Phanthy-pro | 1000 | 0.33x |
+
+`free: true` 只在原始积分严格等于 0 时写。`rate: 0` 只表示「没给倍率」。
+未知价格不写 `pricing`、不写 `rate`、不标 `free`。
+
+静态兜底模型（未登录 / 目录失败）：
+`deepseek-v4.1-flash-1017`、`glm-5.2`、`glm-5.3`、`glm-5.3-flash`、
+`kimi-k2.7-code`、`kimi-k3`、`Phana-5.2f`、`Phana-5.5o`、`Phana-5.5s`、
+`Phano-6.1s`、`Phano-6a`、`Phanthy-fast`、`Phanthy-pro`、`Phanthy-ultra`。
+
+---
+
+## 十六、邀请与推荐
+
+### 16.1 邀请码形状
+
+`^[A-Za-z0-9._-]{1,200}$`。`referral_state` 只认 `rs1.` 前缀。
+凭据形状（JWT / `di_…` / `Bearer …` / `sk-…`）永远不当邀请码。
+分享链接只接受同 origin 的 `https://code.phanthy.com/r/<code>`、相对路径 `/r/<code>`
+或裸长码；人类可读短码只能注册页手填。
+
+### 16.2 分享页与登录页
+
+`GET /r/<code>` 是匿名请求：不带 `Authorization`、不带 `x-desktop-*`，Accept `text/html`，
+`redirect: manual`，10 秒超时。HTML 里从 `/login` 或 `/register` 的 href 取第一个合法的
+`referral_state`（参数名大小写不敏感）。
+
+带邀请的登录入口是 Web 登录页的顶层参数：
+
+```
+/login?next=<完整授权 URL>&referral_state=rs1.<opaque>
+```
+
+`authorize` 上的未知参数只会折进 `next`，`/login` 不读 `next` 里的 `referral_state`。
+`next` 必须逐字等于原授权 URL（用 `URLSearchParams.set` 编码一次）。
+
+### 16.3 取码
+
+`POST /api/oauth/referrals/code`，body `{}`，幂等键
+`referral-code:<installationId>:<ms>`。缺幂等键上游回 503 `dependency_unavailable`。
+响应同时可能给顶层 `code` / `invite_code` / `share_url` 与 `codes[5]` 槽位。
+主码 = 最小正整数 slot（通常 slot 1）。槽位全部收下，不随机挑。
+`<ms>` 必须在同一个 24 小时窗口内固定；签名时间戳仍用当前时间。
+
+`GET /api/oauth/referrals/me` 的字段白名单：`schema_version`、`program_status`、
+`eligible_to_invite`、`eligibility_reason`、`reward_points`、`reward_tiers`、
+`tier_granted_count`、`tier_allocated_count`、`next_reward_points`、`daily_limit`、
+`total_limit`、`remaining_slots`。
+
+### 16.4 错误分流
+
+| 上游 | failure |
+|---|---|
+| 401 `desktop_installation_required` | `device_required` |
+| 401 `missing_login` | `missing_login` |
+| 401 `invalid_desktop_signature` | `signature_invalid` |
+| 401 `idempotency_key_required` | `idempotency_required` |
+| 409 `desktop_installation_conflict` | `conflict` |
+| 503 `dependency_unavailable` | `idempotency_required` |
+| 其它 5xx | `unavailable` |
+| 429 | `rate_limited` |
+| 2xx 但 JSON 坏 | `invalid_response` |
+| 无状态（fetch 抛错） | `network` |
+
+设备已注册的判据（纯本地）：`accountScope` 非空、`registeredAt` 非空、
+`installationId` 与 identity 公钥同源。推理令牌与取码无关。
+
+---
+
+## 十七、用量窗口与路由
+
+magpie 画额度条与智能路由都读 `usage().windows`：
+
+- 判断窗口有没有占比只看 `used`。没有 `used` 的窗口是 text-only，路由不计入。
+- `amount` + `limit` 必须同时有 `used`（缺失时按 `amount / limit` 自动算）。
+- `aside: true` 表示「用光也不停账号」，路由从不读 aside 窗口，只上卡片。
+- 要 text-only 必须显式写 `textOnly: true` + `display`，不能靠漏写 `used`。
+- 钱包型窗口只有 `balance` + `unit`，宿主按余额读，可路由。
+- 一条可路由窗口都没有时，账号在路由里等于不存在。
+
+卡片只显示两行：积分余额（含 `runsOutAt` / `runsOut` 临期信息）与套餐名。
+官方明确说套餐使用单一个月度积分池，没有独立的 5 小时或 7 天额度。
+「临期积分」不能单独作为窗口：`amount` 与 `limit` 都是即将到期的余额，会算出
+`used = 100%`，路由会把账号排到最后。临期是时间属性，挂在钱包窗口上。
+
+---
+
+## 十八、推理令牌、重试与超时
+
+`desktop_inference_token` 是 JWT。载荷必须满足：
+
+- `proof_version === 2`
+- `inference_public_key ===` 当前 inference 公钥
+- `exp` 是正数且未过期
+- 实测寿命约 3 分钟；到期前 30 秒换票
+- 官方 `lw8()` 的 300000 ms 只是客户端时钟偏移，不是服务端宽限
+
+失败处理：
+
+| 上游 | 动作 |
+|---|---|
+| 401 | 刷新 OAuth token 后重试一次（20 秒窗口） |
+| 403 `request_not_authorized` | 只换推理令牌（不重跑注册），按新票重签，最多 2 次 |
+| 3xx | 转 502 `upstream_unavailable`；一律 `redirect: "manual"` |
+| 网络异常 / 超时 | 502 / 504 |
+
+超时：数据面 10 秒，对话面 120 秒（流式另算）。429 的 `Retry-After` 支持秒数与
+HTTP-date；缺省退避 5s → 20s → 20s，全部钳制在 1–60 秒。
+
+`402` 与 `403` 如实交给宿主，不改写成 401。正文命中
+`/model_not_allowed|not allowed for this plan/` 或 `402` 且 code 不是
+`insufficient_credits` 时，按「模型不在套餐内」处理，落 404 `model_not_found`，
+只搁置这个模型。`account_disabled` / `account_frozen` / `disabled_account` 落 403
+并保留账号（`X-Magpie-Sign-In: kept`），重登不会恢复。
+
+---
+
+## 十九、本机导入与缓存边界
+
+本机凭据文件：`%USERPROFILE%\.phanthy-code\.credentials.json`，顶层节点
+`claudeAiOauth`，字段 `accessToken` / `refreshToken` / `expiresAt` / `scopes`。
+只导入**未过期的云端 access token**。拒绝已过期、缺 `expiresAt`、只有 `refreshToken`。
+`desktop\settings.json` 的 `ANTHROPIC_AUTH_TOKEN` 是内部桥 Bearer，不是云端登录。
+
+插件缓存只写 `~/.cache/magpie`，不写 `~/.config/magpie`。文件名必须带账号标识。
+缓存全部可删：删掉后只重登一次、重拉一次模型，不能崩溃。读失败一律当「没有」。
+安装记录权限按 0600 写；Windows 上 chmod 对 NTFS 是空操作，保护来自用户目录权限。
+
+---
+
+## 二十、magpie 宿主接口事实
+
+- `type: "api"` 的登录态只持久化 `{type, key, metadata}`；顶层 `uid` / `accountScope`
+  / `expires` 会丢。稳定身份必须写进 `metadata`。
+- 卡片显示名的取值顺序：`accountId → metadata.email → email`。
+- `keyless: true` 的 api 登录方式跳过输入框，直接 `authorize("")`。
+- 账号「Make first」写 `logins.json` 的 `first` / `order`；插件对宿主目录只读。
+  首选判定：`first === true` → 最小正 `order` → 第一行。
+- provider 级开关写在 `auth.options[]`，`placement: "top"` 让新宿主画在账号区；
+  旧宿主忽略该字段。开关必须每次请求现读，宿主不会重跑工厂。
+- 401 停用整个账号；404 只搁置这个模型；其它状态透传。
+- 签到 `outcome`：`claimed` 表示本次新领到（宿主补时间戳），`done` 表示今天已领过；
+  只有 `claimed` 能显示绿灯金额。
+- 错误码词表以 `src/http.mjs` 的 `CODES` 为准，并与 `ERROR-CODES.md §3` 一一对应。
+
 

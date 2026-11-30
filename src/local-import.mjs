@@ -1,43 +1,21 @@
-// src/local-import.mjs —— 「从本机导入现有 Phanthy 登录」的检测与严格导入
-//
-// 真实落点（静态 + 本机核对）：`%USERPROFILE%\.phanthy-code\.credentials.json`，
-// 顶层是 `claudeAiOauth`，字段为 `accessToken / refreshToken / expiresAt / scopes`。
-// 桌面端那套 `desktop\settings.json` 里的 `ANTHROPIC_AUTH_TOKEN` 是**内部桥 Bearer**，
-// 不是云端登录，本模块不读它、也不把它当候选。
-//
-// 规则写死在这里，不靠自觉：
-//   ✅ 只接受：未过期的云端 access token
-//   ❌ 拒绝：已过期 / 缺 expiresAt —— 拿到的是一张死票，宁可让用户走 OAuth
-//   ❌ 拒绝：refresh_token —— 一次性轮换，插件一刷桌面端就 invalid_grant 掉线
-//   ❌ 拒绝：desktop_inference_token、设备 ed25519 私钥 —— 等于复制设备会话
-//
-// 因此「导入」= 借一张**还没过期**的短效通行证；设备身份仍由插件自己注册。
-// 输出只有存在性、字段名、类型、剩余秒数 —— 永远不含值。
-
 import { existsSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 
-/** 官方 CLI 内核的凭据目录名 */
 export const CREDENTIAL_DIR = ".phanthy-code"
 
-/** 凭据文件名 */
 export const CREDENTIAL_FILE = ".credentials.json"
 
-/** 顶层节点名 */
 export const OAUTH_NODE = "claudeAiOauth"
 
-/** 凭据文件绝对路径（Windows/macOS/Linux 都用 homedir） */
 export function credentialsFile(home = homedir()) {
   return join(home, CREDENTIAL_DIR, CREDENTIAL_FILE)
 }
 
-/** 候选文件（只有这一处有证据） */
 export function candidateFiles(home = homedir()) {
   return [credentialsFile(home)]
 }
 
-/** 导入被拒绝时抛这个；`code` 在词表内，`reason` 是给人看的稳定标识 */
 export class LocalImportError extends Error {
   constructor(message, { reason = "local_import_refused" } = {}) {
     super(message)
@@ -48,7 +26,6 @@ export class LocalImportError extends Error {
   }
 }
 
-/** 只描述形状：键名 + 类型，**不含值**。深度限制 2 层。 */
 export function describe(value, depth = 0) {
   if (value === null) return "null"
   if (Array.isArray(value)) return depth > 1 ? "array" : value.map((item) => describe(item, depth + 1))
@@ -73,26 +50,18 @@ function dig(object, keys) {
   return null
 }
 
-/** 取 `claudeAiOauth` 节点；没有就退回顶层（兼容别的落点写法） */
 export function oauthNode(config) {
   if (!config || typeof config !== "object") return null
   const node = config[OAUTH_NODE]
   return node && typeof node === "object" ? node : config
 }
 
-/** 剩余秒数：负数是已过期多少秒 */
 export function remainingSeconds(expiresAt, now = Date.now()) {
   const ms = Number(expiresAt)
   if (!Number.isFinite(ms) || ms <= 0) return null
   return Math.round((ms - now()) / 1000)
 }
 
-/**
- * 分类：这份配置里有什么、能不能导入、过期了没有。
- *
- * @param {unknown} config 解析后的 `.credentials.json`
- * @param {{now?:()=>number}} [options]
- */
 export function classifyCredential(config, { now = Date.now } = {}) {
   if (!config || typeof config !== "object") {
     return { kind: "empty", importable: false, reason: "配置不是对象", fields: [], expired: null, remainingSeconds: null }
@@ -163,9 +132,6 @@ export function classifyCredential(config, { now = Date.now } = {}) {
   }
 }
 
-/**
- * 只读检测：文件在不在、形状、分类、剩下多久。**不返回值**。
- */
 export function detectLocalLogin({
   home = homedir(),
   now = Date.now,
@@ -199,10 +165,6 @@ export function detectLocalLogin({
   }
 }
 
-/**
- * 真正取 access token。只返回 `{access, expires, remainingSeconds, sourceFile, importedAt}`。
- * 过期 / 缺失 / 只有 refresh 一律抛错 —— 不猜、不回退、不读第二个文件。
- */
 export function readImportedAccess({
   home = homedir(),
   now = Date.now,
@@ -212,7 +174,6 @@ export function readImportedAccess({
   const detection = detectLocalLogin({ home, now, readFile, exists })
   const entry = detection.candidate
   if (!entry) {
-    // 过期是**可识别**的状态：单独报出来，别让它和「文件不存在」混成一句话
     const expired = detection.candidates.find((item) => item.classification?.kind === "cloud_access_expired")
     if (expired) {
       throw new LocalImportError(
@@ -249,7 +210,6 @@ export function readImportedAccess({
   return { access, expires, remainingSeconds: left, sourceFile: entry.file, importedAt: now() }
 }
 
-/** 给卡片/日志用的一句话总结：只有存在性、分类、剩余秒数、字段名 */
 export function summarizeDetection(detection) {
   const lines = detection.candidates.map((entry) => {
     if (!entry.exists) return `${entry.file}: 不存在`

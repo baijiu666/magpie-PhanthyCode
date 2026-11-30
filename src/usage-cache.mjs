@@ -1,14 +1,3 @@
-// src/usage-cache.mjs —— 额度读取缓存
-//
-// 为什么需要它：magpie 会为了画卡片频繁调 `usage()`（打开面板、定时刷新、切页）。
-// 每次直接打上游的额度接口，轻则慢，重则把接口打爆/触发限流。Loomy 的实测是：
-// 成功结果缓存 60 秒，失败只缓存 5 秒 —— 失败不能缓存 60 秒，否则用户点重试
-// 也要等一分钟才生效。
-//
-// 本模块只做「按 key 缓存 + 并发合并」，不读凭据、不发请求。
-// 调用方把 `compute` 注入进来（通常是 fetchUsage），key 用凭据身份（session /
-// accountId / refresh_token），不要用 provider id —— 同渠道多账号会串。
-
 const DEFAULT_TTL_MS = 60_000
 const DEFAULT_FAIL_TTL_MS = 5_000
 
@@ -24,13 +13,6 @@ function assertKey(key) {
   }
 }
 
-/**
- * @param {{
- *   ttlMs?: number,
- *   failTtlMs?: number,
- *   now?: () => number,
- * }} [options]
- */
 export function createUsageCache({
   ttlMs = DEFAULT_TTL_MS,
   failTtlMs = DEFAULT_FAIL_TTL_MS,
@@ -40,12 +22,8 @@ export function createUsageCache({
   assertNonNegative("failTtlMs", failTtlMs)
   if (typeof now !== "function") throw new TypeError("createUsageCache: now 必须是函数")
 
-  /** @type {Map<string, { ok: boolean, value?: unknown, error?: unknown, expiresAt: number }>} */
   const entries = new Map()
-  /** SWR 后台失败单独短缓存，不能用失败项覆盖 entries 里的成功 stale。 */
-  /** @type {Map<string, { error: unknown, expiresAt: number }>} */
   const failures = new Map()
-  /** @type {Map<string, Promise<unknown>>} */
   const inflight = new Map()
 
   function sweep() {
@@ -79,7 +57,6 @@ export function createUsageCache({
           return value
         },
         (error) => {
-          // SWR 失败单独记 failTtl，旧成功值继续作为 stale 返回；普通 read 语义不变。
           if (preserveStale) {
             failures.set(key, { error, expiresAt: now() + failTtlMs })
           } else {
@@ -97,10 +74,6 @@ export function createUsageCache({
   }
 
   return {
-    /**
-     * 读一个 key 的额度；未命中就执行 compute。
-     * 同 key 的并发调用共用同一个 promise，避免面板刷新把接口打两遍。
-     */
     read(key, compute) {
       assertKey(key)
       if (typeof compute !== "function") throw new TypeError("usage cache 的 compute 必须是函数")
@@ -115,10 +88,6 @@ export function createUsageCache({
       return start(key, compute)
     },
 
-    /**
-     * stale-while-revalidate：成功旧值过期后也立即返回，并在后台按 key 单飞刷新。
-     * 没有成功旧值时等待计算；timeoutMs / signal 只限制等待时间，不取消共享计算。
-     */
     readSWR(key, compute, { timeoutMs, signal } = {}) {
       assertKey(key)
       if (typeof compute !== "function") throw new TypeError("usage cache 的 compute 必须是函数")
@@ -129,7 +98,6 @@ export function createUsageCache({
         throw new TypeError("usage cache 的 signal 必须是 AbortSignal")
       }
 
-      // 不能像 read 一样先 sweep：过期成功项正是 SWR 要返回的 stale。
       const hit = entries.get(key)
       if (hit && hit.expiresAt > now()) {
         if (hit.ok) return Promise.resolve(hit.value)
@@ -149,7 +117,6 @@ export function createUsageCache({
 
       const task = start(key, compute, { preserveStale: Boolean(stale) })
       if (stale) {
-        // 后台失败由这里兜底，既保留旧成功值，也避免无人等待时产生 unhandled rejection。
         void task.catch(() => {})
         return Promise.resolve(stale.value)
       }
@@ -174,7 +141,6 @@ export function createUsageCache({
             reject(error)
           }, timeoutMs)
         }
-        // 即使等待已超时/中止，这里仍接收共享计算的最终结果，保证 rejection 有人处理。
         task.then(
           (value) => {
             cleanup()
@@ -188,7 +154,6 @@ export function createUsageCache({
       })
     },
 
-    /** 清一个 key（或全部）的缓存；不动 in-flight，避免把同一次刷新复制成两次。 */
     clear(key) {
       if (key === undefined) {
         entries.clear()
@@ -200,15 +165,12 @@ export function createUsageCache({
       failures.delete(key)
     },
 
-    /** 清理过期项，返回条数（诊断用） */
     sweep,
 
-    /** 缓存条数（测试/诊断用） */
     get size() {
       return entries.size
     },
 
-    /** 正在执行的读取数（测试/诊断用） */
     get pending() {
       return inflight.size
     },
