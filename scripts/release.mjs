@@ -64,7 +64,7 @@ const npmAlready = ALSO_NPM && npmHasVersion(npmName, version)
 
 const changelogPath = join(ROOT, "CHANGELOG.md")
 if (!existsSync(changelogPath)) {
-  bad("没有 CHANGELOG.md —— 用户感知不到这一版改了什么（UPDATING.md 第 0 步）")
+  bad("没有 CHANGELOG.md —— 用户感知不到这一版改了什么")
 }
 
 function changelogSection(v) {
@@ -384,7 +384,7 @@ console.log(`     # 200 且 "draft": false`)
 console.log()
 console.log(
   COLORS.dim(
-    "没过这五条，不要说「已发布」。detail: 见仓库根的 UPDATING.md（五条验证）\n",
+    "没过这五条，不要说「已发布」。detail: 见上面的五条验证\n",
   ),
 )
 

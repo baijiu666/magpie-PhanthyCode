@@ -35,8 +35,7 @@
 所以这里不再声称「比官方全」，只声称「比官方细」。
 
 > 一个包装多个供应商（国内 / 国际这种）时，`config` / `auth` / `provider` 三处都要
-> 按站点参数化，而 `auth` 里**不能**再存站点字段 —— 写法、五条铁律与验证清单见
-> [MULTI-PROVIDER.md](./MULTI-PROVIDER.md)。
+> 按站点参数化，而 `auth` 里**不能**再存站点字段。
 
 ---
 
@@ -503,7 +502,7 @@ auth: {
   官方 UA、`redirect: manual`、10s 超时；失败只降级）。
 - **`authorize()` 里零出站**：它只读本次进程里换好的 `referral_state` 去包装授权 URL
   （`/login?next=<完整授权 URL 逐字>&referral_state=rs1.…`），**不重抓分享页**。
-  `authorize()` 必须立刻返回（铁律 2：在它里面 await 用户会死锁）。
+  `authorize()` 必须立刻返回（在它里面 await 用户会死锁）。
 - **`referral_state` 必须挂在 `/login` 的顶层**：写到 `/oauth/authorize` 上只会被折进 `next`，
   而 `/login` **不读** `next` 里的它。`rs1.…` 只能从公开分享页 `/r/<code>` 的 HTML 里取。
 - 失败 / 没有码 / 本次没换到 state → **回退裸授权 URL**，登录照常完成；说明文案只给固定
@@ -983,7 +982,7 @@ plugin github:owner/repo didn't load:
 
 ⚠ **`magpie plugin add` 会覆盖你手改的键名。** 每次 `add` / `update` 都由 bun 重新写
 `package.json`，键名回到包自己的 `package.json` 里那个 `name`。所以**正路是改包内的
-`name`** —— 改完装出来就是那个名字，再也不用管（实测见 [UPDATING.md](./UPDATING.md)）；
+`name`** —— 改完装出来就是那个名字，再也不用管；
 不想改 `name` 才退回去手改，接受每次更新后重改。
 
 ⚠ **npm 安装无法改名。** 标题就是包名，只能通过改包名（重新发布）实现。
@@ -1036,7 +1035,7 @@ git 源**总是**填 `Commit`（已装）和 `Head`（远端最新），npm 源�
 | 同一版本号，两串却不一样 | 两个仓库各自的 commit 不同；光看 version 分不清 |
 
 ⚠ **npm 源没有这个兜底** —— 那边比的只有 `version`，所以改了代码**必须 bump**，
-否则用户看不到任何更新提示（见 [UPDATING.md](./UPDATING.md)）。
+否则用户看不到任何更新提示。
 
 ⚠ **已安装卡片的元数据是有限的**：只显示版本、更新于、按钮和 README 摘要。
 **publisher、周下载量、license、stars 只在「发现」面板的卡片上显示**，不在已安装列表里
@@ -1060,8 +1059,7 @@ git 源**总是**填 `Commit`（已装）和 `Head`（远端最新），npm 源�
 4. 支持哪几家发行商（`DeepSeek / GLM / GPT`），各家只列最新 / 热门一两行
 
 > 官方原文是「which models it has」，但**别写成「支持 N 个模型」** —— 平台目录 ≠ 计费清单，
-> 那个数还要跟着上下架维护。写法见
-> [README-TEMPLATE](./README-TEMPLATE.md) 的「模型」段：发行商开头，表格留最新 / 热门，
+> 那个数还要跟着上下架维护。写法：发行商开头，表格留最新 / 热门，
 > 全量由 `magpie plugin list` 出。
 
 ### 卡片上其它元素（全部自动）
@@ -1486,7 +1484,7 @@ node scripts/verify-protocol.mjs \
 - **不访问任何推理接口**（脚本里没有 `/v1/messages`、`/v1/responses`、`/v1/chat/completions`）；
 - token 只在内存里，报告只写长度、是否存在、错误码；
 - OAuth 由本人在浏览器完成，脚本只打印授权地址；
-- `--report` 产物含上游真实业务数据，已在 `.gitignore` 里，不要提交（AGENTS 坑 29）。
+- `--report` 产物含上游真实业务数据，已在 `.gitignore` 里，不要提交。
 
 ### A.4 与模板规范的一处差异（有意为之）
 
@@ -1499,7 +1497,7 @@ node scripts/verify-protocol.mjs \
 ```bash
 node scripts/check.mjs              # 合规检查（含 UA / 错误码 / 图标 / 占位符），退出码必须为 0
 node --test                         # 语义 + 模块测试（全部离线）
-node scripts/check-docs.mjs         # 文档时新性（版本号 / 台账数字 / 相对链接）
+node scripts/check-docs.mjs         # 文档时新性（标题条数 / 相对链接）
 node scripts/privacy-scan.mjs       # 脱敏扫描（必须 0 处）
 node scripts/check-maintenance.mjs  # 版本 / tag / CHANGELOG 对账
 npm pack --dry-run                  # 打包白名单自检

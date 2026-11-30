@@ -121,7 +121,7 @@ export function scanUserAgents(root) {
       rows.push({
         level: "warn", file: rel, line: 0, value: "",
         message: "这个文件打上游（fetch / WebSocket + https 地址）却没有 User-Agent 字面量，可能透传宿主的 magpie/<version>",
-        fix: "在该请求的 headers 里显式带官方客户端 UA；静态拼不出来的，在 CHECKLIST A 表里人工确认一次",
+        fix: "在该请求的 headers 里显式带官方客户端 UA；静态拼不出来的，人工确认一次",
       })
     }
   }

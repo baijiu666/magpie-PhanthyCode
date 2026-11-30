@@ -33,7 +33,7 @@ Private vulnerability reporting；没有远端时用下一条）。
 |---|---|
 | 确认收到 | 3 天内 |
 | 给出影响判断（是否影响已发版本） | 7 天内 |
-| 修复与发版 | 按 `UPDATING.md` 的受控发布流程，`CHANGELOG.md` 里标注 |
+| 修复与发版 | 在 `CHANGELOG.md` 标注受影响的版本，并打新 tag 发布 |
 
 修完会做两件事：`CHANGELOG.md` 写清「影响哪个版本、怎么缓解」，
 并在 `git tag` 里打一个新版本（插件更新靠版本号，不打 tag 用户拿不到）。
