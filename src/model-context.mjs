@@ -1,15 +1,3 @@
-// src/model-context.mjs —— 从 magpie 自己的模型库查上下文窗口（厂商无关）
-//
-// 为什么不能自己填一个数：填小了 agent 会提前压缩（真实事故：一律填 256K，实际 1M，
-// `pi-ai detected context overflow`）；填大了上游 400，而那个 400 还会被当成
-// 「模型不可用」。magpie 已经有一份按厂商分组的模型库（`~/.cache/magpie/models.json`，
-// 每条带 `limit.context`），向它查，不要猜。
-//
-// 模式来源（MIT）：magpie-magicrew-auth/src/model-context.mjs:35-100。
-//
-// 与来源实现的差别：本模块**没有 1M 兜底** —— 查不到就返回调用方给的 fallback；
-// 没给 fallback 就返回 undefined。把「不知道」如实说出来，比编一个数字安全。
-
 import { readFileSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
@@ -29,7 +17,6 @@ function buildIndex(node, state) {
   const context = Number(raw)
   if (id && Number.isFinite(context) && context > 0) {
     const key = id.toLowerCase()
-    // 完全相同的 id 出现在多个厂商下：取最大（那才是它真能收的）
     const prev = state.exact.get(key) ?? 0
     if (context > prev) state.exact.set(key, context)
 
@@ -39,8 +26,6 @@ function buildIndex(node, state) {
       const prevTail = state.tails.get(tailKey) ?? 0
       if (context > prevTail) state.tails.set(tailKey, context)
     }
-    // 带厂商前缀的 id（`Pro/deepseek-ai/x`）按每个 `/` 之后的整段建索引：
-    // 查询 `deepseek-ai/x` 直接命中，不用再 O(N) 扫全表。
     const parts = key.split("/")
     for (let i = 1; i < parts.length; i += 1) {
       const suffix = parts.slice(i).join("/")
@@ -52,16 +37,6 @@ function buildIndex(node, state) {
   for (const value of Object.values(node)) buildIndex(value, state)
 }
 
-/**
- * 建一个模型库查询器。
- *
- * @param {{
- *   libraryPath?: string,
- *   cacheMs?: number,
- *   readFile?: (path: string, encoding: string) => string | Buffer,
- *   now?: () => number,
- * }} [options]
- */
 export function createModelContext({
   libraryPath = DEFAULT_LIBRARY_PATH,
   cacheMs = DEFAULT_CACHE_MS,
@@ -74,11 +49,9 @@ export function createModelContext({
     throw new TypeError(`createModelContext: cacheMs 必须是非负有限数字，收到 ${cacheMs}`)
   }
 
-  /** @type {{ exact: Map<string, number>, tails: Map<string, number>, suffixes: Map<string, number> } | null} */
   let index = null
   let loadedAt = 0
   let stamp = null
-  // 注入的 readFile 与真实文件无关：只有默认读取器才用 statSync 跳过未变化的 6.8 MB 重解析。
   const canStat = readFile === readFileSync
 
   function load() {
@@ -93,7 +66,6 @@ export function createModelContext({
       } catch {
         nextStamp = "missing"
       }
-      // 文件没变就不重新读 / parse / 遍历；只把 TTL 往后推。
       if (index && nextStamp === stamp) {
         loadedAt = at
         return index
@@ -106,14 +78,12 @@ export function createModelContext({
     try {
       raw = readFile(libraryPath, "utf8")
     } catch {
-      // 文件不存在 / 没权限：不是错误，就是查不到
       raw = null
     }
     if (raw != null) {
       try {
         buildIndex(JSON.parse(String(raw)), state)
       } catch {
-        // 坏 JSON 与不存在等价：清空索引，不抛
         state.exact.clear()
         state.tails.clear()
         state.suffixes.clear()
@@ -132,11 +102,6 @@ export function createModelContext({
   }
 
   return {
-    /**
-     * 查一个模型 id 的上下文窗口。
-     * 命中顺序：精确 id → 尾段 → 同尾段跨厂商取最大 → fallback。
-     * 查不到且 fallback 不是合法正数 → undefined（不猜）。
-     */
     contextOf(modelId, { fallback } = {}) {
       const fallbackValue = validFallback(fallback)
       const id = String(modelId ?? "")
@@ -152,19 +117,16 @@ export function createModelContext({
       const tailHit = idx.tails.get(`~${tail}`)
       if (tailHit !== undefined) return tailHit
 
-      // 带厂商前缀的查询：建索引时已把每个 `/` 之后的整段放进 suffixes。
       const suffixHit = idx.suffixes.get(id)
       if (suffixHit !== undefined) return suffixHit
       return fallbackValue
     },
 
-    /** 丢掉缓存，下一次调用重新读文件 */
     clear() {
       index = null
       loadedAt = 0
     },
 
-    /** 索引里唯一模型 id 的数量（读取即触发加载） */
     get size() {
       return load().exact.size
     },
@@ -173,16 +135,11 @@ export function createModelContext({
 
 let defaultContext = null
 
-/**
- * 默认实例：读 `~/.cache/magpie/models.json`，10 分钟缓存。
- * 这是 `src/models.mjs` 的 `contextOf()` 背后用的实现。
- */
 export function contextOf(modelId, opts = {}) {
   defaultContext ??= createModelContext()
   return defaultContext.contextOf(modelId, opts)
 }
 
-/** 测试用：重置默认实例（生产代码不要调）。 */
 export function _resetDefaultContext() {
   defaultContext = null
 }
