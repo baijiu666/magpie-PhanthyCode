@@ -19,8 +19,6 @@ export const SIGNATURE_ALGORITHM = "ed25519"
 
 export const LF = "\n"
 
-export const CANONICAL_SEPARATOR = LF
-
 export function sha256B64Url(value) {
   const hash = createHash("sha256")
   if (typeof value === "string") hash.update(value, "utf8")

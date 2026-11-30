@@ -222,7 +222,3 @@ export async function fetchReferralState({ base = BASE, code, fetchImpl = global
   }
 }
 
-export function inviteModeOf(policy) {
-  if (policy?.enabled !== true) return "off"
-  return REFERRAL_STATE_RE.test(String(policy?.referralState ?? "").trim()) ? "on" : "off"
-}

@@ -50,11 +50,6 @@ export function creditsOf(value) {
   return credits >= 0 ? credits : undefined
 }
 
-export function isFreeByPrice(model) {
-  const input = Number(model?.pricing?.inputCreditsPerMillion)
-  return Number.isFinite(input) && input === 0
-}
-
 export function parseCatalog(body) {
   if (!body || typeof body !== "object") {
     throw new CatalogShapeError("模型目录不是对象", { body })
