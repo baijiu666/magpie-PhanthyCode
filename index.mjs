@@ -228,7 +228,7 @@ export const PhanthyCodeAuthPlugin = async (_ctx = {}, _options = {}) => {
       methods: [
         {
           type: "oauth",
-          label: `Sign in with ${PROVIDER_NAME}`,
+          label: "浏览器登录",
 
           get prompts() {
             return [invitePrompt()]
@@ -412,7 +412,7 @@ export const PhanthyCodeAuthPlugin = async (_ctx = {}, _options = {}) => {
         {
           type: "api",
           keyless: true,
-          label: "从本机导入 PhanthyWork 登录",
+          label: "从本机导入",
 
           async authorize() {
             const detection = detectLocalLogin()
